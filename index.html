@@ -1,0 +1,2890 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>回合制卡牌战斗原型 — 天律（幻影）</title>
+<style>
+/* ================================================================
+   CSS Reset & Base
+   ================================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-deep: #0a0e17;
+  --bg-panel: #111827;
+  --bg-card: #1a1f2e;
+  --border-subtle: #1e293b;
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --gold: #f0b429;
+  --gold-dim: #b8860b;
+  --red: #ef4444;
+  --red-dim: #991b1b;
+  --green: #22c55e;
+  --green-dim: #166534;
+  --blue: #3b82f6;
+  --cyan: #06b6d4;
+  --purple: #a855f7;
+  --orange: #f97316;
+  --card-attack: #dc2626;
+  --card-skill: #2563eb;
+  --card-ability: #16a34a;
+  --card-unplayable: #374151;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-card: 0 4px 16px rgba(0,0,0,0.4);
+  --shadow-glow: 0 0 20px rgba(240,180,41,0.15);
+  --transition-fast: 0.15s ease;
+  --transition-normal: 0.25s ease;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  overflow: hidden;
+  user-select: none;
+}
+
+/* ================================================================
+   Main Layout — CSS Grid
+   ================================================================ */
+#game-container {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: 1fr;
+  width: 100%; height: 100vh;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  gap: 8px;
+}
+
+/* ── Top Section: Characters + Enemy ─────────────────────────── */
+#top-section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  min-height: 0;
+}
+
+#player-area {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.character-panel {
+  background: linear-gradient(135deg, #1a2332 0%, #111b28 100%);
+  border: 1px solid #2a3a4e;
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  transition: border-color var(--transition-normal);
+}
+.character-panel.dead {
+  opacity: 0.45;
+  border-color: #3a1020;
+}
+.character-panel:hover { border-color: #4a5a6e; }
+
+.char-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.char-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+.char-talent {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  max-width: 55%;
+  text-align: right;
+  line-height: 1.3;
+}
+
+.char-stats-row {
+  display: flex;
+  gap: 14px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.char-stats-row span { white-space: nowrap; }
+
+.hp-bar-outer {
+  width: 100%; height: 18px;
+  background: #1a0a0a;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 6px;
+  border: 1px solid #3a1a1a;
+}
+.hp-bar-inner {
+  height: 100%;
+  background: linear-gradient(90deg, #dc2626, #ef4444);
+  transition: width 0.4s ease;
+  border-radius: 3px;
+}
+.hp-bar-inner.healthy { background: linear-gradient(90deg, #16a34a, #22c55e); }
+.hp-bar-inner.warning { background: linear-gradient(90deg, #ca8a04, #eab308); }
+.hp-bar-inner.danger  { background: linear-gradient(90deg, #dc2626, #ef4444); }
+.hp-text {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-align: right;
+  margin-top: -2px;
+}
+
+.char-buffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.buff-tag {
+  font-size: 0.65rem;
+  padding: 2px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.buff-tag.buff   { background: #0d3b66; color: #7dd3fc; border: 1px solid #1e5a8a; }
+.buff-tag.debuff { background: #3b0a2a; color: #f0abfc; border: 1px solid #6b1a5a; }
+.buff-tag.cc     { background: #3b1a0a; color: #fdba74; border: 1px solid #7c3a1a; }
+.buff-tag.perm   { background: #0a2a1a; color: #86efac; border: 1px solid #1a5a3a; }
+
+/* ── Enemy Area ───────────────────────────────────────────────── */
+#enemy-area {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.enemy-panel {
+  background: linear-gradient(135deg, #2a1a1a 0%, #1a1018 100%);
+  border: 1px solid #4a2a2a;
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+}
+.enemy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.enemy-name {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #f87171;
+}
+.phase-badge {
+  font-size: 0.7rem;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.phase-badge.p1 { background: #3b2a0a; color: #fbbf24; }
+.phase-badge.p2 { background: #3b0a0a; color: #f87171; }
+
+.enemy-stats-row {
+  display: flex;
+  gap: 16px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.enemy-hp-outer {
+  width: 100%; height: 22px;
+  background: #1a0a0a;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-bottom: 4px;
+  border: 1px solid #4a1a1a;
+}
+.enemy-hp-inner {
+  height: 100%;
+  background: linear-gradient(90deg, #b91c1c, #ef4444);
+  transition: width 0.5s ease;
+  border-radius: 4px;
+}
+
+/* ── Intent Display ──────────────────────────────────────────── */
+.intent-display {
+  margin-top: 10px;
+  padding: 10px 14px;
+  background: #1a1625;
+  border: 1px solid #4a3a6a;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.intent-icon {
+  font-size: 1.4rem;
+  width: 36px; height: 36px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: #2a1a3a;
+}
+.intent-info { flex: 1; }
+.intent-name-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #c4b5fd;
+}
+.intent-desc {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.enemy-buffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+/* ── Middle Section: Piles + Log ─────────────────────────────── */
+#middle-section {
+  display: grid;
+  grid-template-columns: 120px 1fr 120px;
+  gap: 12px;
+  align-items: start;
+}
+
+.pile-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.pile-label {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.pile-stack {
+  width: 80px; height: 100px;
+  background: linear-gradient(180deg, #1e2a3a 0%, #162030 100%);
+  border: 2px solid #2a3a50;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+  position: relative;
+}
+.pile-stack:hover {
+  border-color: var(--gold);
+  box-shadow: var(--shadow-glow);
+  transform: translateY(-2px);
+}
+.pile-stack .pile-count {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.pile-stack .pile-sub {
+  font-size: 0.6rem;
+  color: var(--text-muted);
+}
+.pile-stack.draw-pile::before {
+  content: "";
+  position: absolute;
+  top: 8px; left: 12px; right: 12px; bottom: 8px;
+  border: 1px solid rgba(240,180,41,0.2);
+  border-radius: 3px;
+  transform: translateY(2px);
+}
+.pile-stack.draw-pile::after {
+  content: "";
+  position: absolute;
+  top: 4px; left: 10px; right: 10px; bottom: 10px;
+  border: 1px solid rgba(240,180,41,0.12);
+  border-radius: 3px;
+  transform: translateY(4px);
+}
+
+/* ── Battle Log ───────────────────────────────────────────────── */
+#battle-log {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  height: 110px;
+  overflow-y: auto;
+  font-size: 0.72rem;
+  line-height: 1.6;
+}
+#battle-log .log-entry {
+  padding: 1px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+}
+.log-damage  { color: #f87171; }
+.log-heal    { color: #4ade80; }
+.log-buff    { color: #7dd3fc; }
+.log-debuff  { color: #f0abfc; }
+.log-system  { color: #fbbf24; }
+.log-info    { color: #94a3b8; }
+.log-crit    { color: #f97316; font-weight: 600; }
+
+/* ── Bottom Section: Hand Cards ───────────────────────────────── */
+#bottom-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+#hand-area {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 10px;
+  min-height: 150px;
+  padding: 0 20px;
+  flex-wrap: wrap;
+}
+
+.card {
+  width: 115px;
+  min-height: 150px;
+  background: linear-gradient(180deg, #1e2a3a 0%, #162030 100%);
+  border: 2px solid #2a3a50;
+  border-radius: var(--radius-sm);
+  padding: 8px 9px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: all var(--transition-fast);
+  position: relative;
+  flex-shrink: 0;
+}
+.card:hover {
+  transform: translateY(-8px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  border-color: var(--gold);
+  z-index: 10;
+}
+.card.unplayable {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: #2a2a2a;
+  filter: grayscale(40%);
+}
+.card.unplayable:hover {
+  transform: none;
+  box-shadow: none;
+  border-color: #2a2a2a;
+}
+.card.attack  { border-left: 3px solid var(--card-attack); }
+.card.skill   { border-left: 3px solid var(--card-skill); }
+.card.ability { border-left: 3px solid var(--card-ability); }
+
+.card-cost {
+  position: absolute;
+  top: 6px; left: 8px;
+  width: 26px; height: 26px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: #0a0e17;
+  font-size: 0.8rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.card-cost.x-cost {
+  background: #f97316;
+  font-size: 0.65rem;
+}
+.card-category {
+  position: absolute;
+  top: 8px; right: 8px;
+  font-size: 0.6rem;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.card-category.cat-attack  { background: #3b1212; color: #fca5a5; }
+.card-category.cat-skill   { background: #0d2b4a; color: #93c5fd; }
+.card-category.cat-ability { background: #0a2a14; color: #86efac; }
+
+.card-name-text {
+  margin-top: 22px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  text-align: center;
+}
+.card-owner {
+  font-size: 0.6rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+.card-effect {
+  font-size: 0.62rem;
+  color: var(--text-secondary);
+  text-align: center;
+  line-height: 1.3;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+.card-tags {
+  display: flex;
+  gap: 3px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.card-tag {
+  font-size: 0.55rem;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: #1a2a3a;
+  color: var(--text-muted);
+}
+
+/* ── Info Bar ─────────────────────────────────────────────────── */
+#info-bar {
+  display: grid;
+  grid-template-columns: 180px 1fr 180px;
+  align-items: center;
+  padding: 4px 20px;
+  gap: 14px;
+}
+#info-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+}
+#info-bar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  justify-self: center;
+}
+#info-bar-right {
+  justify-self: end;
+}
+.info-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.info-label {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  letter-spacing: 1px;
+}
+.info-value {
+  font-weight: 700;
+}
+.info-value.energy { color: var(--gold); font-size: 1.15rem; }
+.info-value.spacetime { color: var(--cyan); }
+.info-value.handcount { color: var(--text-primary); }
+
+#spacetime-display {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.spacetime-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: #1e3a5f;
+  border: 1px solid #2a5a8a;
+}
+.spacetime-dot.filled {
+  background: var(--cyan);
+  box-shadow: 0 0 6px rgba(6,182,212,0.6);
+}
+
+#end-turn-btn {
+  padding: 10px 28px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border: 2px solid var(--gold);
+  background: linear-gradient(180deg, #2a1a00 0%, #1a1000 100%);
+  color: var(--gold);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  letter-spacing: 2px;
+}
+#end-turn-btn:hover {
+  background: var(--gold);
+  color: #0a0e17;
+  box-shadow: 0 0 24px rgba(240,180,41,0.3);
+}
+#end-turn-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  border-color: #4a3a2a;
+  color: #6a5a3a;
+}
+#end-turn-btn:disabled:hover {
+  background: linear-gradient(180deg, #2a1a00 0%, #1a1000 100%);
+  box-shadow: none;
+}
+#end-turn-hint {
+  font-size: 0.6rem;
+  color: var(--text-muted);
+  text-align: right;
+  margin-top: 2px;
+}
+
+/* ── Turn Indicator ──────────────────────────────────────────── */
+#turn-indicator {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  padding: 2px;
+}
+#turn-indicator .turn-num {
+  color: var(--gold);
+  font-weight: 700;
+}
+#turn-indicator .turn-side {
+  font-weight: 600;
+}
+#turn-indicator .turn-side.player { color: #4ade80; }
+#turn-indicator .turn-side.enemy  { color: #f87171; }
+
+/* ================================================================
+   Collection UI
+   ================================================================ */
+#collection-btn {
+  padding: 6px 14px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid #6b5a2a;
+  background: #1a160a;
+  color: #d4a843;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+#collection-btn:hover {
+  background: #2a2010;
+  border-color: var(--gold);
+  box-shadow: 0 0 12px rgba(240,180,41,0.2);
+}
+
+/* ── Clock Display ────────────────────────────────────────────── */
+#clock-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: #1a1620;
+  border: 1px solid #3a2a4a;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+}
+#clock-display.inactive { display: none; }
+.clock-face {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  border: 2px solid #4a3a5a;
+  background: #1a1220;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 900;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  position: relative;
+}
+.clock-face.danger {
+  border-color: #ef4444;
+  color: #f87171;
+  box-shadow: 0 0 10px rgba(239,68,68,0.4);
+  animation: clockPulse 1s ease-in-out infinite;
+}
+@keyframes clockPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(239,68,68,0.4); }
+  50% { box-shadow: 0 0 20px rgba(239,68,68,0.7); }
+}
+.clock-label {
+  color: var(--text-muted);
+  font-size: 0.65rem;
+}
+.clock-label.danger { color: #f87171; }
+
+/* ── Collection Modal ─────────────────────────────────────────── */
+.collection-card {
+  background: linear-gradient(135deg, #1e2218 0%, #161c14 100%);
+  border: 1px solid #3a4a2a;
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.collection-card.broken {
+  opacity: 0.5;
+  border-color: #3a2a2a;
+  background: linear-gradient(135deg, #221a18 0%, #1c1614 100%);
+}
+.collection-icon {
+  font-size: 1.5rem;
+  flex-shrink: 0;
+  width: 40px; text-align: center;
+}
+.collection-info { flex: 1; }
+.collection-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.collection-name {
+  font-weight: 700;
+  color: var(--gold);
+  font-size: 0.85rem;
+}
+.collection-id {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+.collection-effect {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.collection-notes {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  margin-top: 3px;
+  font-style: italic;
+}
+.collection-status {
+  font-size: 0.65rem;
+  padding: 2px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.collection-status.used { background: #1a2a1a; color: #86efac; }
+.collection-status.broken-label { background: #2a1a1a; color: #fca5a5; }
+.collection-status.engine-count { background: #1a2a3a; color: #93c5fd; }
+
+/* ================================================================
+   Modal Overlays
+   ================================================================ */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  z-index: 100;
+  justify-content: center;
+  align-items: center;
+}
+.modal-overlay.active { display: flex; }
+
+.modal-content {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 20px 24px;
+  max-width: 700px;
+  width: 90%;
+  max-height: 75vh;
+  overflow-y: auto;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.modal-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+.modal-close {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  border: 1px solid #3a3a4a;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+}
+.modal-close:hover { border-color: #ef4444; color: #ef4444; }
+
+.modal-cards-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.modal-card {
+  width: 105px;
+  min-height: 100px;
+  background: #1e2a3a;
+  border: 1px solid #2a3a50;
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-size: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.modal-card .mc-name { font-weight: 700; color: var(--text-primary); font-size: 0.75rem; }
+.modal-card .mc-owner { color: var(--text-muted); font-size: 0.6rem; }
+.modal-card .mc-cost { color: var(--gold); font-size: 0.65rem; }
+.modal-card .mc-effect { color: var(--text-secondary); font-size: 0.6rem; line-height: 1.3; }
+.modal-pile-section { margin-bottom: 12px; }
+.modal-pile-section h4 {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.modal-empty {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  padding: 20px;
+}
+
+/* ================================================================
+   Game Over Overlay
+   ================================================================ */
+#game-over-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.85);
+  z-index: 200;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 16px;
+}
+#game-over-overlay.active { display: flex; }
+#game-over-title {
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 4px;
+}
+#game-over-title.win  { color: var(--gold); }
+#game-over-title.lose { color: #ef4444; }
+#game-over-subtitle {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+#game-over-restart {
+  margin-top: 10px;
+  padding: 12px 36px;
+  font-size: 1rem;
+  font-weight: 700;
+  border: 2px solid var(--gold);
+  background: transparent;
+  color: var(--gold);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+#game-over-restart:hover {
+  background: var(--gold);
+  color: #0a0e17;
+}
+
+/* ================================================================
+   Floating Damage Numbers
+   ================================================================ */
+.float-text {
+  position: fixed;
+  pointer-events: none;
+  font-weight: 900;
+  font-size: 1.1rem;
+  z-index: 50;
+  animation: floatUp 1.2s ease-out forwards;
+}
+@keyframes floatUp {
+  0%   { opacity: 1; transform: translateY(0) scale(1); }
+  60%  { opacity: 0.8; transform: translateY(-40px) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-70px) scale(0.8); }
+}
+.float-text.damage { color: #ef4444; }
+.float-text.heal   { color: #4ade80; }
+.float-text.crit   { color: #f97316; font-size: 1.4rem; }
+
+/* ================================================================
+   Scrollbar
+   ================================================================ */
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a3a4a; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #3a4a5a; }
+
+/* ================================================================
+   Phase Transition Flash
+   ================================================================ */
+.phase-flash {
+  animation: phaseFlash 0.6s ease-out;
+}
+@keyframes phaseFlash {
+  0%   { box-shadow: 0 0 40px rgba(239,68,68,0.8); }
+  100% { box-shadow: 0 0 0px rgba(239,68,68,0); }
+}
+
+/* ================================================================
+   Responsive
+   ================================================================ */
+@media (max-width: 900px) {
+  #top-section { grid-template-columns: 1fr; }
+  #middle-section { grid-template-columns: 80px 1fr 80px; }
+  .card { width: 90px; min-height: 125px; }
+  .card-name-text { font-size: 0.7rem; }
+  .card-effect { font-size: 0.55rem; }
+}
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <!-- ═══════════════ TOP SECTION ═══════════════ -->
+  <div id="top-section">
+    <!-- Player Characters (Left) -->
+    <div id="player-area"></div>
+    <!-- Enemy (Right) -->
+    <div id="enemy-area"></div>
+  </div>
+
+  <!-- ═══════════════ MIDDLE SECTION ═══════════════ -->
+  <div id="middle-section">
+    <div class="pile-area">
+      <div class="pile-label">抽牌堆</div>
+      <div class="pile-stack draw-pile" id="draw-pile-stack" title="点击查看抽牌堆">
+        <span class="pile-count" id="draw-pile-count">0</span>
+        <span class="pile-sub">张剩余</span>
+      </div>
+    </div>
+
+    <div id="battle-log">
+      <div class="log-entry log-system">⚔ 战斗开始 — 准备迎战【天律（幻影）】</div>
+    </div>
+
+    <div class="pile-area">
+      <div class="pile-label">弃牌堆</div>
+      <div class="pile-stack" id="discard-pile-stack" title="点击查看弃牌堆">
+        <span class="pile-count" id="discard-pile-count">0</span>
+        <span class="pile-sub">张</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ BOTTOM SECTION ═══════════════ -->
+  <div id="bottom-section">
+    <div id="turn-indicator">
+      第 <span class="turn-num" id="turn-num">1</span> 回合 · <span class="turn-side player" id="turn-side-label">我方回合</span>
+    </div>
+    <div id="clock-display" class="inactive">
+      <span class="clock-label">🕰️螺旋钟表</span>
+      <div class="clock-face" id="clock-face">1</div>
+      <span class="clock-label" id="clock-label-text"></span>
+    </div>
+    <div id="hand-area"></div>
+    <div id="info-bar">
+      <div id="info-bar-left">
+        <button id="collection-btn">📦 藏品 (5)</button>
+        <div class="info-item">
+          <span class="info-label">⏳时空能量</span>
+          <div id="spacetime-display">
+            <span class="spacetime-dot"></span>
+            <span class="spacetime-dot"></span>
+            <span class="spacetime-dot"></span>
+            <span class="spacetime-dot"></span>
+          </div>
+        </div>
+      </div>
+      <div id="info-bar-center">
+        <div class="info-item">
+          <span class="info-label">⚡剩余费用</span>
+          <span class="info-value energy" id="energy-display">3/3</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">🂠手牌</span>
+          <span class="info-value handcount" id="hand-count-display">0/10</span>
+        </div>
+      </div>
+      <div id="info-bar-right">
+        <button id="end-turn-btn" disabled>结 束 回 合</button>
+        <div id="end-turn-hint">快捷键: E</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ Pile Viewer Modal ═══════════════ -->
+<div class="modal-overlay" id="pile-modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <span class="modal-title" id="pile-modal-title">抽牌堆</span>
+      <button class="modal-close" id="pile-modal-close">✕</button>
+    </div>
+    <div id="pile-modal-body"></div>
+  </div>
+</div>
+
+<!-- ═══════════════ Collection Modal ═══════════════ -->
+<div class="modal-overlay" id="collection-modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <span class="modal-title">📦 藏品图鉴</span>
+      <button class="modal-close" id="collection-modal-close">✕</button>
+    </div>
+    <div id="collection-modal-body"></div>
+  </div>
+</div>
+
+<!-- ═══════════════ Game Over Overlay ═══════════════ -->
+<div id="game-over-overlay">
+  <div id="game-over-title"></div>
+  <div id="game-over-subtitle"></div>
+  <button id="game-over-restart">🔄 重新开始</button>
+</div>
+
+<!-- ═══════════════ Floating Text Container ═══════════════ -->
+<div id="float-container" style="position:fixed;inset:0;pointer-events:none;z-index:50;"></div>
+
+<script>
+/* ================================================================
+   GAME ENGINE — Ported from battle_prototype.py
+   ================================================================ */
+
+// ── Enums ────────────────────────────────────────────────────────
+const ModType = Object.freeze({
+  ADDITION:    "直接加算",
+  MULTIPLIER:  "直接乘算",
+  FINAL_ADD:   "最终加算",
+  FINAL_SCALE: "最终乘算",
+});
+
+const DmgType = Object.freeze({
+  PHYSICAL: "物理",
+  MAGICAL:  "法术",
+  TRUE:     "真实",
+  HEAL:     "治疗",
+  SHIELD:   "护盾",
+});
+
+const BuffDuration = Object.freeze({ LAYER: "层数型", TURN: "回合型" });
+const CardCategory = Object.freeze({ ATTACK: "攻击", SKILL: "技能", ABILITY: "能力" });
+const Side = Object.freeze({ PLAYER: "我方", ENEMY: "敌方" });
+
+const ATTR_BOUNDS = {
+  max_hp: [1, Infinity], atk: [0, Infinity], phys_def: [0, Infinity],
+  mag_res: [0, 100], crit_rate: [0, 1], crit_dmg: [0, Infinity],
+  phys_pen_percent: [0, 1], mag_pen_percent: [0, 1],
+  phys_pen_fixed: [0, Infinity], mag_pen_fixed: [0, Infinity],
+  hp_recovery: [0, Infinity], taunt_level: [-2, 2],
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  藏品（Collection）定义
+// ═══════════════════════════════════════════════════════════════════════════
+
+const COLLECTION_DEFS = {
+  "NO.001": {
+    id: "NO.001", name: "高科技浮游炮",
+    effect: "从第2回合起，回合开始前20%概率对敌方全体造成1次等同于我方存活管理员攻击力总和5%的真实伤害。",
+    notes: "攻击力总和取上一回合结束时存活角色的面板值，向下取整，最低0。",
+    icon: "🛸",
+  },
+  "NO.004": {
+    id: "NO.004", name: "维度时空引擎",
+    effect: "第1/3/5/7/9回合开始时，为我方全体随机提供一种增益（ATK+25%/物防+100/法抗+10），持续2回合。发动5次后过载损毁。",
+    notes: "增益均为直接加算。第11回合自动损毁，替换为【损毁的维度时空引擎】。",
+    icon: "⚙️",
+  },
+  "NO.008": {
+    id: "NO.008", name: "螺旋钟表",
+    effect: "回合开始时钟表随机转动（1-12等概率）。指向3/6/9/12时，我方本回合不可行动（无法打出卡牌、无法触发反击），期间免疫所有伤害。仍可手动结束回合。",
+    notes: "不可行动但可结束回合。免疫伤害但不免疫Debuff施加。",
+    icon: "🕰️",
+  },
+  "NO.013": {
+    id: "NO.013", name: "便携式生命塔台",
+    effect: "全队共享1次：首次管理员受到致命攻击时，免疫该次攻击的全部伤害与对应负面效果。群体致命视为1次，全体生效。",
+    notes: "维持被攻击前HP。多段攻击按总伤害判定，状态异常致死不触发。",
+    icon: "🏥",
+  },
+  "NO.024": {
+    id: "NO.024", name: "过载芯片",
+    effect: "我方全体管理员攻击力+100%（直接加算），但受到的伤害+100%（最终乘算）。",
+    notes: "攻击力向下取整；受伤向下取整。",
+    icon: "💥",
+  },
+};
+
+// ── AttrMod ──────────────────────────────────────────────────────
+class AttrMod {
+  constructor(stat, modType, value, source) {
+    this.stat = stat;
+    this.modType = modType;
+    this.value = value;
+    this.source = source;
+  }
+}
+
+// ── Buff ─────────────────────────────────────────────────────────
+class Buff {
+  constructor(buffId, name, durationType, {layers=0, remainingTurns=0,
+               dispellable=true, purifiable=true, source=""}={}) {
+    this.buffId = buffId;
+    this.name = name;
+    this.durationType = durationType;
+    this.layers = layers;
+    this.remainingTurns = remainingTurns;
+    this.dispellable = dispellable;
+    this.purifiable = purifiable;
+    this.source = source;
+    this.modifiers = [];  // AttrMod[]
+  }
+
+  get isAlive() {
+    if (this.durationType === BuffDuration.LAYER) return this.layers > 0;
+    return this.remainingTurns > 0;
+  }
+
+  get tagClass() {
+    if (this.buffId.startsWith("debuff_")) return "debuff";
+    if (this.buffId.startsWith("cc_")) return "cc";
+    if (this.durationType === BuffDuration.LAYER && this.layers >= 999) return "perm";
+    return "buff";
+  }
+
+  toString() {
+    if (this.durationType === BuffDuration.LAYER) return `${this.name}×${this.layers}`;
+    return `${this.name} ${this.remainingTurns}回合`;
+  }
+}
+
+// ── Entity ───────────────────────────────────────────────────────
+class Entity {
+  constructor(entityId, name, rawStats, side) {
+    this.entityId = entityId;
+    this.name = name;
+    this.side = side;
+    this.rawStats = {...rawStats};
+    this.currentHp = rawStats.hp || rawStats.max_hp || 100;
+    this.maxHp = rawStats.hp || rawStats.max_hp || 100;
+    this._attrModifiers = [];   // AttrMod[]
+    this.buffs = [];            // Buff[]
+    this._overrides = {};       // {stat: value}
+    this.alive = true;
+  }
+
+  addModifier(mod) { this._attrModifiers.push(mod); }
+  addModifiers(mods) { mods.forEach(m => this._attrModifiers.push(m)); }
+
+  removeModifiersBySource(source) {
+    this._attrModifiers = this._attrModifiers.filter(m => m.source !== source);
+  }
+
+  setOverride(stat, value) { this._overrides[stat] = value; }
+  clearOverride(stat) { delete this._overrides[stat]; }
+
+  getActualStat(statName) {
+    let alpha = this.rawStats[statName] ?? 0;
+    let adds = [], muls = [], fadds = [], fscales = [];
+
+    for (const m of this._attrModifiers) {
+      if (m.stat !== statName) continue;
+      if (m.modType === ModType.ADDITION) adds.push(m.value);
+      else if (m.modType === ModType.MULTIPLIER) muls.push(m.value);
+      else if (m.modType === ModType.FINAL_ADD) fadds.push(m.value);
+      else if (m.modType === ModType.FINAL_SCALE) fscales.push(m.value);
+    }
+
+    let Dp = adds.reduce((a,b) => a+b, 0);
+    let Dt = muls.reduce((a,b) => a+b, 0);
+    let Fp = fadds.reduce((a,b) => a+b, 0);
+    let Ft = fscales.reduce((a,b) => a*b, 1.0);
+
+    let onePlusDt = 1.0 + Dt;
+    if (onePlusDt < 0) onePlusDt = 0;
+
+    let result = Ft * ((alpha + Dp) * onePlusDt + Fp);
+
+    if (statName in this._overrides) result = this._overrides[statName];
+
+    let [lo, hi] = ATTR_BOUNDS[statName] || [-Infinity, Infinity];
+    result = Math.max(lo, Math.min(hi, result));
+    return result;
+  }
+
+  applyBuff(buff, logCb=null) {
+    let existing = this.buffs.find(b => b.buffId === buff.buffId);
+    if (existing) {
+      if (buff.durationType === BuffDuration.LAYER) {
+        existing.layers += buff.layers;
+      } else {
+        existing.remainingTurns += buff.remainingTurns;
+      }
+      if (logCb) logCb(`${this.name} 的 ${buff.name} 叠加 → ${existing.toString()}`, "buff");
+    } else {
+      let nb = new Buff(buff.buffId, buff.name, buff.durationType, {
+        layers: buff.layers, remainingTurns: buff.remainingTurns,
+        dispellable: buff.dispellable, purifiable: buff.purifiable, source: buff.source
+      });
+      nb.modifiers = buff.modifiers.map(m =>
+        new AttrMod(m.stat, m.modType, m.value, m.source));
+      this.buffs.push(nb);
+      for (const m of nb.modifiers) this.addModifier(
+        new AttrMod(m.stat, m.modType, m.value, m.source));
+      if (logCb) logCb(`${this.name} 获得 ${nb.toString()}`, "buff");
+    }
+  }
+
+  removeBuff(buff, logCb=null) {
+    let idx = this.buffs.indexOf(buff);
+    if (idx >= 0) {
+      this.buffs.splice(idx, 1);
+      this.removeModifiersBySource(buff.buffId);
+      if (buff.buffId === "debuff_mental_interference") this.clearOverride("mag_res");
+      if (logCb) logCb(`${this.name} 的 ${buff.name} 已移除`, "debuff");
+    }
+  }
+
+  hasBuff(buffId) {
+    return this.buffs.find(b => b.buffId === buffId && b.isAlive) || null;
+  }
+
+  takeDamage(rawAmount, logCb=null) {
+    let actual = Math.min(this.currentHp, Math.max(0, rawAmount));
+    this.currentHp = Math.max(0, this.currentHp - actual);
+    if (this.currentHp <= 0) this.alive = false;
+    return actual;
+  }
+
+  healHp(rawAmount, logCb=null) {
+    if (!this.alive) return 0;
+    let actual = Math.min(this.maxHp - this.currentHp, Math.max(0, rawAmount));
+    this.currentHp = Math.min(this.maxHp, this.currentHp + actual);
+    return actual;
+  }
+
+  tickTurnBuffs(logCb=null) {
+    let toRemove = [];
+    for (const b of this.buffs) {
+      if (b.durationType === BuffDuration.TURN && b.isAlive) {
+        b.remainingTurns--;
+        if (logCb) logCb(`${this.name} 的 ${b.name} 剩余 ${b.remainingTurns} 回合`, "info");
+        if (b.remainingTurns <= 0) toRemove.push(b);
+      }
+    }
+    for (const b of toRemove) this.removeBuff(b, logCb);
+  }
+
+  get hpPct() { return this.maxHp > 0 ? this.currentHp / this.maxHp : 0; }
+}
+
+// ── Character ────────────────────────────────────────────────────
+class Character extends Entity {
+  constructor(entityId, name, rawStats, talent) {
+    super(entityId, name, rawStats, Side.PLAYER);
+    this.talent = talent;
+  }
+}
+
+// ── Enemy ────────────────────────────────────────────────────────
+class Enemy extends Entity {
+  constructor(entityId, name, rawStats, phases) {
+    super(entityId, name, rawStats, Side.ENEMY);
+    this.phases = phases;
+    this.currentPhase = "phase_1";
+    this.phaseIntentIndex = -1;
+    this.rageTriggered = false;
+    this.nextIntent = null;  // Set at start of enemy turn
+  }
+
+  get phaseData() { return this.phases[this.currentPhase]; }
+
+  selectIntent(logCb=null) {
+    let intents = this.phaseData.intents;
+    if (this.phaseIntentIndex === -1) {
+      this.phaseIntentIndex = Math.floor(Math.random() * intents.length);
+    } else {
+      if (this.currentPhase === "phase_1") {
+        this.phaseIntentIndex = 1 - this.phaseIntentIndex;  // alternate
+      } else {
+        this.phaseIntentIndex = (this.phaseIntentIndex + 1) % intents.length;
+      }
+    }
+    this.nextIntent = intents[this.phaseIntentIndex];
+    return this.nextIntent;
+  }
+
+  tryRage(logCb=null) {
+    if (this.rageTriggered) return false;
+    if (this.hpPct < 0.5) {
+      this.rageTriggered = true;
+      this.currentPhase = "phase_2";
+      this.phaseIntentIndex = -1;
+      this.nextIntent = null;
+      if (logCb) {
+        logCb(`⚠ ${this.name} 生命值低于50%，【狂暴】触发！进入二阶段！`, "system");
+      }
+      return true;
+    }
+    return false;
+  }
+}
+
+// ── CardDef ──────────────────────────────────────────────────────
+class CardDef {
+  constructor(opts) {
+    this.name = opts.name;
+    this.category = opts.category;
+    this.cost = opts.cost;          // int or "X"
+    this.ownerId = opts.ownerId;
+    this.effectDesc = opts.effectDesc || "";
+    this.damageType = opts.damageType || null;
+    this.multiplier = opts.multiplier || 1.0;
+    this.target = opts.target || "single_enemy";
+    this.hits = opts.hits || 1;
+    this.chainIfKill = opts.chainIfKill || false;
+    this.ignoreMagRes = opts.ignoreMagRes || false;
+    this.noCrit = opts.noCrit || false;
+    this.exhaust = opts.exhaust || false;
+    this.noTalentTrigger = opts.noTalentTrigger || false;
+    this.void = opts.void || false;  // 虚无：回合结束时若还在手牌则自动消耗
+    this.applyBuffs = opts.applyBuffs || [];
+    this.dynamicMultiplier = opts.dynamicMultiplier || null;
+    this.hitsByCost = opts.hitsByCost || false;
+    this.cardModifierTarget = opts.cardModifierTarget || null;
+  }
+
+  getCost(currentEnergy) {
+    if (this.cost === "X") return currentEnergy;
+    return this.cost;
+  }
+
+  get categoryClass() {
+    if (this.category === CardCategory.ATTACK) return "attack";
+    if (this.category === CardCategory.SKILL) return "skill";
+    return "ability";
+  }
+
+  get categoryLabel() {
+    if (this.category === CardCategory.ATTACK) return "攻击";
+    if (this.category === CardCategory.SKILL) return "技能";
+    return "能力";
+  }
+}
+
+
+/* ================================================================
+   BATTLE ENGINE
+   ================================================================ */
+
+class Battle {
+  constructor(characters, enemy, allCardDefs) {
+    this.characters = characters;
+    this.enemy = enemy;
+    this.allCardDefs = allCardDefs;
+    this.charMap = {};
+    for (const c of characters) this.charMap[c.entityId] = c;
+
+    // Deck
+    this.drawPile = [];
+    this.hand = [];
+    this.discardPile = [];   // 弃置区
+    this.usedPile = [];      // 已使用
+    this.exhaustPile = [];   // 消耗区
+
+    // Energy
+    this.energy = 3;
+    this.baseEnergy = 3;
+    this.maxEnergy = 9;
+
+    // Turn
+    this.turnCount = 0;
+    this.battleOver = false;
+    this.playerWon = false;
+    this.isPlayerTurn = false;
+    this.phase = "init";  // init | player_turn | enemy_turn | game_over
+
+    // Special state
+    this.spacetimeEnergy = 0;
+    this.cardOverrideMult = {};  // {cardName: multiplier}
+
+    // Collection state
+    this.activeCollections = ["NO.001", "NO.004", "NO.008", "NO.013", "NO.024"];
+    this._towerUsed = false;           // NO.013 便携式生命塔台 是否已触发
+    this._engineActivations = 0;       // NO.004 维度时空引擎 已发动次数
+    this._engineBroken = false;        // NO.004 是否已过载损毁
+    this._clockValue = 1;             // NO.008 螺旋钟表 当前指针值
+    this._clockLocked = false;        // NO.008 本回合是否被锁定
+    this._lastTurnEndAtkSum = 0;      // NO.001 上一回合结束时存活管理员ATK总和
+    this._hpSnapshot = {};            // NO.013 攻击前HP快照
+    this._towerNegateDebuff = false;  // NO.013 是否应该抵消本次攻击的负面效果
+  }
+
+  setupDeck(logCb) {
+    let cards = [...this.allCardDefs];
+    this._shuffle(cards);
+    this.drawPile = cards;
+    if (logCb) logCb(`牌库已洗牌，共 ${this.drawPile.length} 张`, "system");
+
+    // Apply collection battle-start effects
+    this.initCollectionEffects(logCb);
+
+    // Initial ATK snapshot for NO.001 (before first turn)
+    this.snapshotAtkSum();
+  }
+
+  _shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      let j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+  }
+
+  // ── Remove dead character's cards from ALL piles ──────────────
+
+  removeCharacterCards(entityId, logCb) {
+    let removed = 0;
+    const filterFn = (c) => {
+      if (c.ownerId === entityId) { removed++; return false; }
+      return true;
+    };
+    this.drawPile = this.drawPile.filter(filterFn);
+    this.hand = this.hand.filter(filterFn);
+    this.discardPile = this.discardPile.filter(filterFn);
+    this.usedPile = this.usedPile.filter(filterFn);
+    this.exhaustPile = this.exhaustPile.filter(filterFn);
+    if (removed > 0 && logCb) {
+      logCb(`已从所有牌堆中移除 ${removed} 张属于阵亡角色的卡牌`, "system");
+    }
+    return removed;
+  }
+
+  // ── Check and handle entity death immediately ─────────────────
+
+  _onEntityDamaged(entity, dmgDealt, logCb) {
+    if (!entity.alive) {
+      // Entity just died from this damage
+      if (entity.side === Side.PLAYER) {
+        let charName = entity.name;
+        if (logCb) logCb(`☠ ${charName} 已阵亡！`, "system");
+        this.removeCharacterCards(entity.entityId, logCb);
+        // Check if all characters dead
+        if (this.characters.every(c => !c.alive)) {
+          this.battleOver = true;
+          this.playerWon = false;
+          this.phase = "game_over";
+          if (logCb) logCb("💀 败北……我方全员阵亡", "system");
+        }
+      } else if (entity.side === Side.ENEMY) {
+        if (logCb) logCb(`🏆 ${entity.name} 已被击败！`, "system");
+        this.battleOver = true;
+        this.playerWon = true;
+        this.phase = "game_over";
+      }
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  藏品效果处理
+  // ═════════════════════════════════════════════════════════════════════
+
+  initCollectionEffects(logCb) {
+    // NO.024 过载芯片：全体ATK+100%（直接加算），受伤+100%（最终乘算）
+    if (this.activeCollections.includes("NO.024")) {
+      for (const c of this.characters) {
+        c.addModifier(new AttrMod("atk", ModType.ADDITION, c.rawStats.atk * 1.0, "collection_overload"));
+      }
+      if (logCb) logCb("【过载芯片】我方全体攻击力+100%，受伤+100%", "system");
+    }
+
+    // NO.008 螺旋钟表：战斗开始时随机转动（1-12等概率）
+    if (this.activeCollections.includes("NO.008")) {
+      this._clockValue = Math.floor(Math.random() * 12) + 1;  // 1-12
+      if (logCb) logCb(`【螺旋钟表】初始指向 ${this._clockValue} 点`, "info");
+    }
+  }
+
+  processCollectionTurnStart(logCb) {
+    let turn = this.turnCount + 1;
+
+    // ── NO.001 高科技浮游炮：从第2回合起，20%概率造成真实伤害 ──
+    if (this.activeCollections.includes("NO.001") && turn >= 2) {
+      if (Math.random() < 0.2) {
+        let dmg = Math.max(0, Math.floor(this._lastTurnEndAtkSum * 0.05));
+        if (dmg > 0) {
+          this.enemy.takeDamage(dmg);
+          if (logCb) logCb(`【高科技浮游炮】触发！对${this.enemy.name}造成 ${dmg} 真实伤害 (ATK总和=${this._lastTurnEndAtkSum.toFixed(0)})`, "system");
+          this._onEntityDamaged(this.enemy, dmg, logCb);
+        } else if (logCb) {
+          logCb(`【高科技浮游炮】未命中…（20%概率判定失败）`, "info");
+        }
+      }
+    }
+
+    // ── NO.004 维度时空引擎：奇数回合提供增益 ──
+    if (this.activeCollections.includes("NO.004") && !this._engineBroken) {
+      if (turn === 11) {
+        // 过载损毁
+        this._engineBroken = true;
+        if (logCb) logCb("【维度时空引擎】过载损毁！已被替换为【损毁的维度时空引擎】", "system");
+      } else if ([1,3,5,7,9].includes(turn)) {
+        this._engineActivations++;
+        let options = [
+          { name: "攻击力+25%", stat: "atk", value: 0.25, buffId: "coll_engine_atk" },
+          { name: "物理防御+100", stat: "phys_def", value: 100, buffId: "coll_engine_def" },
+          { name: "法术抗性+10", stat: "mag_res", value: 10, buffId: "coll_engine_mr" },
+        ];
+        let choice = options[Math.floor(Math.random() * options.length)];
+        for (const c of this.characters) {
+          if (!c.alive) continue;
+          let buff = new Buff(choice.buffId, `引擎·${choice.name}`, BuffDuration.TURN, {
+            remainingTurns: 2, dispellable: true, source: choice.buffId,
+          });
+          buff.modifiers.push(new AttrMod(choice.stat, ModType.ADDITION, choice.value, choice.buffId));
+          c.applyBuff(buff, logCb);
+        }
+        if (logCb) logCb(`【维度时空引擎】第${this._engineActivations}次发动：${choice.name}（持续2回合）`, "system");
+      }
+    }
+
+    // ── NO.008 螺旋钟表：顺序转动（战斗开始时随机起始，随后每回合+1）──
+    this._clockLocked = false;
+    if (this.activeCollections.includes("NO.008")) {
+      // 第1回合已在 initCollectionEffects 中随机设置，后续回合顺序+1
+      if (this.turnCount > 0) {
+        this._clockValue = this._clockValue >= 12 ? 1 : this._clockValue + 1;
+      }
+      if ([3,6,9,12].includes(this._clockValue)) {
+        this._clockLocked = true;
+        if (logCb) logCb(`【螺旋钟表】指向 ${this._clockValue} 点！我方本回合不可行动，免疫所有伤害`, "system");
+      } else if (logCb) {
+        logCb(`【螺旋钟表】指向 ${this._clockValue} 点，无效果`, "info");
+      }
+    }
+  }
+
+  // ── 攻击前HP快照（NO.013 便携式生命塔台） ─────────────────
+
+  saveHpSnapshot() {
+    this._hpSnapshot = {};
+    for (const c of this.characters) {
+      this._hpSnapshot[c.entityId] = { hp: c.currentHp, alive: c.alive };
+    }
+  }
+
+  checkTowerAfterAttack(logCb) {
+    if (!this.activeCollections.includes("NO.013") || this._towerUsed) return;
+
+    let anyFatal = false;
+    for (const c of this.characters) {
+      if (this._hpSnapshot[c.entityId] && this._hpSnapshot[c.entityId].alive && !c.alive) {
+        anyFatal = true;
+        break;
+      }
+    }
+    if (!anyFatal) return;
+
+    // 恢复所有角色的HP到攻击前
+    for (const c of this.characters) {
+      let snap = this._hpSnapshot[c.entityId];
+      if (snap) {
+        c.currentHp = snap.hp;
+        c.alive = c.currentHp > 0;
+      }
+    }
+    this._towerUsed = true;
+    this.battleOver = false;  // 复位（可能被 _onEntityDamaged 设置）
+    this.phase = this.isPlayerTurn ? "player_action" : "enemy_turn";
+    if (logCb) logCb("【便携式生命塔台】触发！免疫致命攻击，全体HP恢复至攻击前", "system");
+  }
+
+  // ── 藏品对伤害的修正 ─────────────────────────────────────────
+
+  applyCollectionDamageMod(target, dmg) {
+    // NO.008 螺旋钟表锁定期间免疫伤害
+    if (this._clockLocked && target.side === Side.PLAYER) return 0;
+
+    // NO.024 过载芯片：受伤+100%（最终乘算），向下取整
+    if (this.activeCollections.includes("NO.024") && target.side === Side.PLAYER) {
+      dmg = Math.floor(dmg * 2.0);
+    }
+    return dmg;
+  }
+
+  // ── 回合结束时快照ATK总和（NO.001 高科技浮游炮用） ──────────
+
+  snapshotAtkSum() {
+    let sum = 0;
+    for (const c of this.characters) {
+      if (c.alive) sum += c.getActualStat("atk");
+    }
+    this._lastTurnEndAtkSum = sum;
+  }
+
+  // ── Damage Calculation ──────────────────────────────────────────
+
+  calcDamage(attacker, target, dmgType, multiplier, ignoreMagRes=false) {
+    let atk = attacker.getActualStat("atk");
+    let A = atk * multiplier;
+
+    if (dmgType === DmgType.PHYSICAL) {
+      let Ip = attacker.getActualStat("phys_pen_percent");
+      let Iv = attacker.getActualStat("phys_pen_fixed");
+      let D = target.getActualStat("phys_def");
+      let afterPen = Math.max(0, D - Iv) * (1 - Ip);
+      return Math.max(0.05 * A, A - afterPen);
+    }
+    if (dmgType === DmgType.MAGICAL) {
+      let Ip = attacker.getActualStat("mag_pen_percent");
+      let Iv = attacker.getActualStat("mag_pen_fixed");
+      let D = target.getActualStat("mag_res");
+      let afterPen;
+      if (ignoreMagRes) {
+        afterPen = 0;
+      } else {
+        afterPen = Math.max(0, D - Iv) * (1 - Ip);
+      }
+      let effective = Math.max(0, 100 - afterPen);
+      return Math.max(0.05 * A, 0.01 * A * effective);
+    }
+    // TRUE, HEAL, SHIELD
+    return A;
+  }
+
+  rollCrit(attacker, noCrit) {
+    if (noCrit) return [1.0, false];
+    let critRate = attacker.getActualStat("crit_rate");
+    let critDmg = attacker.getActualStat("crit_dmg");
+    if (Math.random() <= critRate) return [critDmg, true];
+    return [1.0, false];
+  }
+
+  finalDamageMod(target, dmg, logCb=null) {
+    // NO.008 螺旋钟表 锁定期间免疫伤害
+    dmg = this.applyCollectionDamageMod(target, dmg);
+
+    for (const b of target.buffs) {
+      if (b.buffId === "buff_dmg_reduction_1" && b.isAlive) {
+        dmg *= 0.75;
+        if (logCb) logCb(`【减伤Ⅰ】生效：伤害 ×0.75`, "info");
+        break;
+      }
+    }
+    return Math.max(0, Math.floor(dmg));
+  }
+
+  // ── Card Execution ──────────────────────────────────────────────
+
+  playCard(card, logCb) {
+    let owner = this.charMap[card.ownerId];
+    if (!owner || !owner.alive) return;
+
+    let effectiveMult = card.multiplier;
+    if (this.cardOverrideMult[card.name]) {
+      effectiveMult = this.cardOverrideMult[card.name];
+      if (logCb) logCb(`【覆灭赞礼】生效：${card.name} 倍率覆写为 ${(effectiveMult*100).toFixed(0)}%`, "buff");
+    }
+
+    if (logCb) logCb(`${owner.name} 打出【${card.name}】(×${(effectiveMult*100).toFixed(0)}%)`, "info");
+
+    if (card.category === CardCategory.ATTACK) {
+      this._resolveAttack(card, owner, effectiveMult, logCb);
+    } else if (card.category === CardCategory.SKILL) {
+      this._resolveSkill(card, owner, logCb);
+    } else if (card.category === CardCategory.ABILITY) {
+      this._resolveAbility(card, owner, logCb);
+    }
+
+    // Remove from hand → discard
+    this._discardAfterPlay(card);
+  }
+
+  _resolveAttack(card, owner, mult, logCb) {
+    let dmgType = card.damageType || DmgType.PHYSICAL;
+    let hits = card.hits;
+    if (card.hitsByCost) hits = card._resolvedHits || 0;
+
+    // HP snapshot for NO.013 便携式生命塔台
+    this.saveHpSnapshot();
+
+    // Dynamic multiplier
+    if (card.dynamicMultiplier) {
+      let hpPct = this.enemy.hpPct;
+      if (card.dynamicMultiplier === "target.hp_pct < 0.5 ? 2.5 : 1.25") {
+        mult = hpPct < 0.5 ? 2.5 : 1.25;
+        if (logCb) logCb(`动态倍率判定：目标HP=${(hpPct*100).toFixed(0)}% → 倍率=${(mult*100).toFixed(0)}%`, "info");
+      }
+    }
+
+    // Apply self-buffs before damage (if any)
+    // e.g. 万物寂灭 grants【狂妄】which should NOT buff its own damage
+    // so we apply after the damage loop instead — see end of this method
+    let hasSelfBuff = card.applyBuffs && card.applyBuffs.length > 0;
+
+    let totalDmg = 0;
+    for (let i = 0; i < hits; i++) {
+      let dmg = this.calcDamage(owner, this.enemy, dmgType, mult, card.ignoreMagRes);
+      let [critMult, isCrit] = this.rollCrit(owner, card.noCrit);
+      dmg *= critMult;
+      dmg = this.finalDamageMod(this.enemy, dmg, logCb);
+
+      let actual = this.enemy.takeDamage(dmg, logCb);
+      totalDmg += actual;
+
+      let critLabel = isCrit ? "【暴击!】" : "";
+      if (logCb) logCb(
+        `段${i+1}: ${dmgType}伤害 ${actual.toFixed(0)} ${critLabel} → Boss HP: ${this.enemy.currentHp.toFixed(0)}/${this.enemy.maxHp.toFixed(0)}`,
+        isCrit ? "crit" : "damage"
+      );
+
+      // Immediate death check
+      this._onEntityDamaged(this.enemy, actual, logCb);
+      if (this.battleOver) return;
+
+      // Consume layer buffs on hit
+      this._consumeLayerBuffsOnHit(this.enemy, "on_hit", owner, logCb);
+      if (this.battleOver) return;
+    }
+
+    // ── 转阶段检测：多段攻击结束后才触发（不打断剩余段数）──
+    if (!this.battleOver) this.enemy.tryRage(logCb);
+
+    // Blood Will
+    if (totalDmg > 0) this._triggerBloodWill(owner, totalDmg, logCb);
+
+    // Spacetime Energy
+    if (!card.noTalentTrigger) this._triggerSpacetimeEnergy(logCb);
+
+    // Wolf Soul
+    this._triggerWolfSoul(owner, logCb);
+
+    // Chain if kill
+    if (card.chainIfKill && !this.enemy.alive) {
+      this._resolveChain(card, owner, mult, logCb);
+    }
+
+    // Apply self-buffs from attack cards (e.g. 万物寂灭 → 【狂妄】)
+    if (hasSelfBuff) {
+      for (const bdef of card.applyBuffs) {
+        this._applyBuffFromDef(owner, bdef, logCb);
+      }
+    }
+
+    // Check NO.013 便携式生命塔台
+    this.checkTowerAfterAttack(logCb);
+  }
+
+  _resolveSkill(card, owner, logCb) {
+    for (const bdef of card.applyBuffs) {
+      this._applyBuffFromDef(owner, bdef, logCb);
+    }
+    if (card.name === "追猎号令") {
+      this._generateCardToHand("时空禁断", 2, logCb);
+    }
+    if (card.name === "覆灭赞礼") {
+      this.cardOverrideMult["时空禁断"] = 3.5;
+      if (logCb) logCb("【覆灭赞礼】：【时空禁断】倍率覆写为 350%", "buff");
+    }
+  }
+
+  _resolveAbility(card, owner, logCb) {
+    for (const bdef of card.applyBuffs) {
+      this._applyBuffFromDef(owner, bdef, logCb);
+    }
+    card.exhaust = true;
+  }
+
+  _resolveChain(card, owner, mult, logCb) {
+    if (!this.enemy.alive) return;
+    if (logCb) logCb("击杀触发追击！", "system");
+    this._resolveAttack(card, owner, mult, logCb);
+  }
+
+  // ── Buff Helpers ────────────────────────────────────────────────
+
+  _applyBuffFromDef(target, bdef, logCb) {
+    let buff = new Buff(
+      bdef.buff_id || bdef.name,
+      bdef.name,
+      bdef.duration_type === "layer" ? BuffDuration.LAYER : BuffDuration.TURN,
+      {
+        layers: bdef.layers || 0,
+        remainingTurns: bdef.turns || 0,
+        dispellable: bdef.dispellable !== false,
+        purifiable: bdef.purifiable !== false,
+        source: bdef.source || bdef.buff_id || bdef.name,
+      }
+    );
+    for (const mdef of (bdef.modifiers || [])) {
+      buff.modifiers.push(new AttrMod(mdef.stat, ModType[mdef.mod_type], mdef.value, buff.buffId));
+    }
+    target.applyBuff(buff, logCb);
+  }
+
+  _discardAfterPlay(card) {
+    let idx = this.hand.indexOf(card);
+    if (idx >= 0) this.hand.splice(idx, 1);
+    if (card.exhaust || card.category === CardCategory.ABILITY) {
+      this.exhaustPile.push(card);
+    } else {
+      this.usedPile.push(card);
+    }
+  }
+
+  // ── Special Triggers ────────────────────────────────────────────
+
+  _triggerSpacetimeEnergy(logCb) {
+    // 天嚣的天赋【无垠时海的守望者】：只有天嚣存活时才积累时空能量
+    let tianXiao = this.charMap["tian_xiao"];
+    if (!tianXiao || !tianXiao.alive) return;
+
+    this.spacetimeEnergy++;
+    // Wolf Call bonus: 狼群在呼唤，只有天嚣存活时生效
+    if (tianXiao.hasBuff("buff_wolf_call")) {
+      this.spacetimeEnergy++;
+    }
+    if (logCb) logCb(`【时空能量】: ${this.spacetimeEnergy}/4`, "info");
+
+    while (this.spacetimeEnergy >= 4) {
+      if (this.hand.length >= 10) {
+        if (logCb) logCb("手牌已满，【时空能量】不消耗", "info");
+        break;
+      }
+      this.spacetimeEnergy -= 4;
+      this._generateCardToHand("时空禁断", 1, logCb);
+      if (logCb) logCb("消耗4层【时空能量】→ 生成【时空禁断】到手中", "buff");
+    }
+  }
+
+  _triggerWolfSoul(owner, logCb) {
+    for (const c of this.characters) {
+      if (!c.alive) continue;
+      let ws = c.hasBuff("buff_wolf_soul");
+      if (ws && ws.isAlive) {
+        let dmg = Math.max(0, Math.floor(c.getActualStat("atk") * 0.5));
+        this.enemy.takeDamage(dmg, logCb);
+        if (logCb) logCb(
+          `【狼魂】触发：${c.name} 对 ${this.enemy.name} 造成 ${dmg.toFixed(0)} 真实伤害`,
+          "damage"
+        );
+        this._onEntityDamaged(this.enemy, dmg, logCb);
+        if (this.battleOver) return;
+        this.enemy.tryRage(logCb);
+      }
+    }
+  }
+
+  _triggerBloodWill(owner, damageDealt, logCb) {
+    let bw = owner.hasBuff("buff_blood_will");
+    if (bw && bw.isAlive) {
+      let heal = Math.max(0, Math.floor(damageDealt * 0.25));
+      let actual = owner.healHp(heal, logCb);
+      if (logCb) logCb(
+        `【血之意志】：${owner.name} 恢复 ${actual.toFixed(0)} HP → ${owner.currentHp.toFixed(0)}/${owner.maxHp.toFixed(0)}`,
+        "heal"
+      );
+    }
+  }
+
+  _consumeLayerBuffsOnHit(entity, trigger, attacker, logCb) {
+    for (const b of [...entity.buffs]) {
+      if (b.durationType !== BuffDuration.LAYER || !b.isAlive) continue;
+
+      if (b.buffId === "buff_counter") {
+        if (!attacker || !attacker.alive) continue;
+        // NO.008 螺旋钟表锁定时不触发反击
+        if (this._clockLocked && entity.side === Side.PLAYER) continue;
+        let dmg = entity.getActualStat("atk") * 1.0;
+        let Ip = entity.getActualStat("phys_pen_percent");
+        let Iv = entity.getActualStat("phys_pen_fixed");
+        let D = attacker.getActualStat("phys_def");
+        let afterPen = Math.max(0, D - Iv) * (1 - Ip);
+        dmg = Math.max(0.05 * dmg, dmg - afterPen);
+        dmg = Math.max(0, Math.floor(dmg));
+        attacker.takeDamage(dmg, logCb);
+        b.layers--;
+        if (logCb) logCb(
+          `【反击】触发：${entity.name} 对 ${attacker.name} 造成 ${dmg.toFixed(0)} 物理伤害`,
+          "damage"
+        );
+        this._onEntityDamaged(attacker, dmg, logCb);
+        if (this.battleOver) return;
+        if (b.layers <= 0) entity.removeBuff(b, logCb);
+      } else if (b.buffId === "buff_dmg_reduction_1") {
+        b.layers--;
+        if (logCb) logCb(`【减伤Ⅰ】消耗1层，剩余 ${b.layers} 层`, "info");
+        if (b.layers <= 0) entity.removeBuff(b, logCb);
+      }
+    }
+  }
+
+  _generateCardToHand(cardName, count, logCb) {
+    let template = this.allCardDefs.find(cd => cd.name === cardName);
+    if (!template) {
+      // Create template for 时空禁断 if not in deck
+      template = new CardDef({
+        name: "时空禁断", category: CardCategory.ATTACK, cost: 0,
+        ownerId: "tian_xiao",
+        effectDesc: "【消耗】【虚无】对敌方全体造成250%攻击力的法术伤害，无视法术抗性",
+        damageType: DmgType.MAGICAL, multiplier: 2.5,
+        target: "all_enemies", ignoreMagRes: true,
+        exhaust: true, noTalentTrigger: true, void: true,
+      });
+    }
+
+    for (let i = 0; i < count; i++) {
+      if (this.hand.length >= 10) {
+        if (logCb) logCb(`手牌已满，无法生成更多【${cardName}】`, "info");
+        break;
+      }
+      let newCard = new CardDef({...template, applyBuffs: [...template.applyBuffs]});
+      this.hand.push(newCard);
+    }
+  }
+
+  // ── Turn Flow ──────────────────────────────────────────────────
+
+  startPlayerTurn(logCb) {
+    this.isPlayerTurn = true;
+    this.phase = "player_turn_start";
+    if (logCb) logCb(`── 第 ${this.turnCount + 1} 回合 · 我方回合 ──`, "system");
+
+    // Process collection turn-start effects (before player effects)
+    this.processCollectionTurnStart(logCb);
+    if (this.battleOver) return;
+
+    // Reset energy
+    this.energy = Math.min(this.maxEnergy, this.baseEnergy);
+    // Killing Instinct bonus
+    for (const c of this.characters) {
+      if (!c.alive) continue;
+      if (c.hasBuff("buff_killing_instinct")) {
+        this.energy = Math.min(this.maxEnergy, this.energy + 1);
+        break;
+      }
+    }
+
+    // Trigger "start of turn" effects
+    // Bai Suwen talent: recover 10% max HP
+    for (const c of this.characters) {
+      if (!c.alive) continue;
+      if (c.entityId === "bai_suwen") {
+        let heal = Math.max(1, Math.floor(c.maxHp * 0.10));
+        let actual = c.healHp(heal, logCb);
+        if (logCb) logCb(`【魔狼芬里尔】：${c.name} 恢复 ${actual.toFixed(0)} HP → ${c.currentHp.toFixed(0)}/${c.maxHp.toFixed(0)}`, "heal");
+      }
+    }
+
+    // 生存法则: grant 减伤Ⅰ 1 layer
+    for (const c of this.characters) {
+      if (!c.alive) continue;
+      if (c.hasBuff("buff_survival_law_passive")) {
+        let b = new Buff("buff_dmg_reduction_1", "减伤Ⅰ", BuffDuration.LAYER, {
+          layers: 1, dispellable: true, purifiable: false, source: "buff_dmg_reduction_1"
+        });
+        c.applyBuff(b, logCb);
+      }
+    }
+
+    // 狼群在低语: grant 狼魂 2 layers
+    for (const c of this.characters) {
+      if (!c.alive) continue;
+      if (c.hasBuff("buff_wolf_whisper_passive")) {
+        let b = new Buff("buff_wolf_soul", "狼魂", BuffDuration.LAYER, {
+          layers: 2, dispellable: true, purifiable: false, source: "buff_wolf_soul"
+        });
+        c.applyBuff(b, logCb);
+      }
+    }
+
+    // Draw phase
+    this._playerDrawPhase(logCb);
+
+    // Check spacetime generation
+    this._checkSpacetimeGeneration(logCb);
+
+    this.phase = "player_action";
+    if (logCb) logCb(`费用: ${this.energy} | 手牌: ${this.hand.length}/10`, "info");
+  }
+
+  _playerDrawPhase(logCb) {
+    let drawn = 0;
+    for (let i = 0; i < 5; i++) {
+      if (this.hand.length >= 10) break;
+      if (this._drawOneCard(logCb)) drawn++;
+      else break;
+    }
+    if (logCb) logCb(`抽取 ${drawn} 张卡牌`, "info");
+  }
+
+  _drawOneCard(logCb) {
+    if (this.drawPile.length === 0) {
+      if (this.discardPile.length > 0) {
+        this._shuffle(this.discardPile);
+        this.drawPile = this.discardPile;
+        this.discardPile = [];
+        if (logCb) logCb(`【洗牌】弃置区 → 抽牌堆 (${this.drawPile.length} 张)`, "system");
+      } else {
+        if (logCb) logCb("【抽牌堆为空】", "system");
+        return false;
+      }
+    }
+    let card = this.drawPile.pop();
+    this.hand.push(card);
+    return true;
+  }
+
+  endPlayerTurn(logCb) {
+    this.isPlayerTurn = false;
+    this.phase = "player_turn_end";
+    if (logCb) logCb("── 我方回合结束 ──", "system");
+
+    // Discard hand: 虚无卡牌 → 消耗区, 其余 → 弃置区
+    let voidCards = [];
+    while (this.hand.length > 0) {
+      let card = this.hand.pop();
+      if (card.void) {
+        this.exhaustPile.push(card);
+        voidCards.push(card.name);
+      } else {
+        this.discardPile.push(card);
+      }
+    }
+    if (voidCards.length > 0 && logCb) {
+      logCb(`【虚无】生效：${voidCards.join("、")} 已移入消耗区`, "system");
+    }
+
+    // Tick player buffs
+    for (const c of this.characters) {
+      if (c.alive) c.tickTurnBuffs(logCb);
+    }
+
+    // Clear card override if 覆灭赞礼 expired
+    let hasBlessing = false;
+    for (const c of this.characters) {
+      if (c.hasBuff("buff_extinction_blessing")) { hasBlessing = true; break; }
+    }
+    if (!hasBlessing) delete this.cardOverrideMult["时空禁断"];
+
+    this.energy = 0;
+
+    // Start enemy turn
+    this._executeEnemyTurn(logCb);
+  }
+
+  _executeEnemyTurn(logCb) {
+    this.phase = "enemy_turn";
+    if (logCb) logCb(`── 第 ${this.turnCount + 1} 回合 · 敌方回合 ──`, "system");
+
+    // Check rage
+    if (this.enemy.tryRage(logCb)) {
+      // Rage triggered, skip enemy action this turn.
+      // Select next intent for display during next player turn.
+      this.enemy.selectIntent(logCb);
+    } else if (this.enemy.alive) {
+      // Use the intent that was already displayed during the player turn
+      let intent = this.enemy.nextIntent;
+      if (!intent) {
+        // Fallback: no intent pre-selected (shouldn't happen), select one now
+        intent = this.enemy.selectIntent(logCb);
+      }
+      if (logCb) logCb(`${this.enemy.name} 使用【${intent.name}】`, "system");
+
+      if (intent.name === "规则演化") {
+        this._enemyIntentRuleEvolution(intent, logCb);
+      } else if (intent.name === "生命同化") {
+        this._enemyIntentLifeAssimilation(intent, logCb);
+      } else if (intent.name === "精神干扰") {
+        this._enemyIntentMentalInterference(intent, logCb);
+      }
+
+      // Select next intent for display during the next player turn
+      if (this.enemy.alive) {
+        this.enemy.selectIntent(logCb);
+      }
+    }
+
+    // If game already ended during intent execution, skip rest
+    if (this.battleOver) return;
+
+    // End enemy turn
+    this._enemyTurnEnd(logCb);
+
+    // Move used to discard
+    this.discardPile.push(...this.usedPile);
+    this.usedPile = [];
+
+    // Tick enemy buffs
+    if (this.enemy.alive) this.enemy.tickTurnBuffs(logCb);
+
+    this.turnCount++;
+
+    // Snapshot ATK sum at end of round (for NO.001 高科技浮游炮)
+    this.snapshotAtkSum();
+
+    // Check enemy death
+    if (!this.enemy.alive) {
+      this.battleOver = true;
+      this.playerWon = true;
+      this.phase = "game_over";
+      if (logCb) logCb("🏆 胜利！Boss 已被击败！", "system");
+      return;
+    }
+  }
+
+  _enemyTurnEnd(logCb) {
+    if (logCb) logCb("敌方回合结束", "info");
+  }
+
+  _enemyIntentRuleEvolution(intent, logCb) {
+    let aliveChars = this.characters.filter(c => c.alive);
+    if (aliveChars.length === 0) return;
+    this.saveHpSnapshot();
+    let target = aliveChars[Math.floor(Math.random() * aliveChars.length)];
+
+    let pctMatch = intent.description.match(/(\d+)%/);
+    let pct = pctMatch ? parseFloat(pctMatch[1]) / 100 : 1.0;
+
+    let atk = this.enemy.getActualStat("atk");
+    let A = atk * pct;
+    let Ip = this.enemy.getActualStat("phys_pen_percent");
+    let Iv = this.enemy.getActualStat("phys_pen_fixed");
+    let D = target.getActualStat("phys_def");
+    let afterPen = Math.max(0, D - Iv) * (1 - Ip);
+    let dmg = Math.max(0.05 * A, A - afterPen);
+
+    let [critMult, isCrit] = this.rollCrit(this.enemy, false);
+    dmg *= critMult;
+    dmg = this.finalDamageMod(target, dmg, logCb);
+    dmg = Math.max(0, Math.floor(dmg));
+
+    target.takeDamage(dmg, logCb);
+    let critLabel = isCrit ? "【暴击!】" : "";
+    if (logCb) logCb(
+      `→ ${target.name} 受到 ${dmg.toFixed(0)} 物理伤害 ${critLabel} → HP: ${target.currentHp.toFixed(0)}/${target.maxHp.toFixed(0)}`,
+      isCrit ? "crit" : "damage"
+    );
+
+    this._onEntityDamaged(target, dmg, logCb);
+    if (this.battleOver) return;
+
+    this._consumeLayerBuffsOnHit(target, "on_hit", this.enemy, logCb);
+
+    this.checkTowerAfterAttack(logCb);
+  }
+
+  _enemyIntentLifeAssimilation(intent, logCb) {
+    this.saveHpSnapshot();
+    let pctMatch = intent.description.match(/(\d+)%/);
+    let pct = pctMatch ? parseFloat(pctMatch[1]) / 100 : 0.5;
+
+    let atk = this.enemy.getActualStat("atk");
+    let A = atk * pct;
+
+    for (const c of this.characters) {
+      if (!c.alive) continue;
+      let Ip = this.enemy.getActualStat("mag_pen_percent");
+      let Iv = this.enemy.getActualStat("mag_pen_fixed");
+      let D = c.getActualStat("mag_res");
+      let afterPen = Math.max(0, D - Iv) * (1 - Ip);
+      let effective = Math.max(0, 100 - afterPen);
+      let dmg = Math.max(0.05 * A, 0.01 * A * effective);
+
+      let [critMult, isCrit] = this.rollCrit(this.enemy, false);
+      dmg *= critMult;
+      dmg = this.finalDamageMod(c, dmg, logCb);
+      dmg = Math.max(0, Math.floor(dmg));
+
+      c.takeDamage(dmg, logCb);
+      let critLabel = isCrit ? "【暴击!】" : "";
+      if (logCb) logCb(
+        `→ ${c.name} 受到 ${dmg.toFixed(0)} 法术伤害 ${critLabel} → HP: ${c.currentHp.toFixed(0)}/${c.maxHp.toFixed(0)}`,
+        isCrit ? "crit" : "damage"
+      );
+
+      this._onEntityDamaged(c, dmg, logCb);
+      if (this.battleOver) return;
+
+      this._consumeLayerBuffsOnHit(c, "on_hit", this.enemy, logCb);
+      if (this.battleOver) return;
+    }
+
+    // Self heal
+    let healMatch = intent.description.match(/(\d+)%最大生命值/);
+    if (healMatch) {
+      let healPct = parseFloat(healMatch[1]) / 100;
+      let heal = Math.max(1, Math.floor(this.enemy.maxHp * healPct));
+      let actual = this.enemy.healHp(heal, logCb);
+      if (logCb) logCb(
+        `→ ${this.enemy.name} 恢复 ${actual.toFixed(0)} HP → ${this.enemy.currentHp.toFixed(0)}/${this.enemy.maxHp.toFixed(0)}`,
+        "heal"
+      );
+    }
+
+    this.checkTowerAfterAttack(logCb);
+  }
+
+  _enemyIntentMentalInterference(intent, logCb) {
+    for (const c of this.characters) {
+      if (!c.alive) continue;
+      let buff = new Buff("debuff_mental_interference", "精神干扰", BuffDuration.TURN, {
+        remainingTurns: 2, purifiable: true, source: "debuff_mental_interference"
+      });
+      buff.modifiers.push(new AttrMod("mag_res", ModType.ADDITION, 0, "debuff_mental_interference"));
+      c.applyBuff(buff, logCb);
+      c.setOverride("mag_res", 0);
+      if (logCb) logCb(`→ ${c.name} 被施加【精神干扰】，法术抗性强制覆写为 0（2回合）`, "debuff");
+    }
+  }
+
+  _checkSpacetimeGeneration(logCb) {
+    // 天嚣阵亡时不生成时空禁断
+    let tianXiao = this.charMap["tian_xiao"];
+    if (!tianXiao || !tianXiao.alive) return;
+
+    while (this.spacetimeEnergy >= 4) {
+      if (this.hand.length >= 10) break;
+      this.spacetimeEnergy -= 4;
+      this._generateCardToHand("时空禁断", 1, logCb);
+      if (logCb) logCb("消耗4层【时空能量】→ 生成【时空禁断】到手中", "buff");
+    }
+  }
+}
+
+
+/* ================================================================
+   DATA — Build test battle (from test.json)
+   ================================================================ */
+
+function buildTestBattle() {
+  // ── Build cards for 白苏文 ─────────────────────────────────────
+  let baiSuwenCards = [
+    new CardDef({name:"爪击", category:CardCategory.ATTACK, cost:1, ownerId:"bai_suwen",
+      effectDesc:"对指定敌方造成130%攻击力的物理伤害",
+      damageType:DmgType.PHYSICAL, multiplier:1.3}),
+    new CardDef({name:"撕咬", category:CardCategory.ATTACK, cost:1, ownerId:"bai_suwen",
+      effectDesc:"对指定敌方造成200%攻击力的物理伤害",
+      damageType:DmgType.PHYSICAL, multiplier:2.0}),
+    new CardDef({name:"咆哮", category:CardCategory.SKILL, cost:2, ownerId:"bai_suwen",
+      effectDesc:"攻击力+80%（直接乘算），持续2回合",
+      applyBuffs:[{buff_id:"buff_roar", name:"咆哮", duration_type:"turn", turns:2,
+        dispellable:true, source:"buff_roar",
+        modifiers:[{stat:"atk", mod_type:"MULTIPLIER", value:0.8}]}]}),
+    new CardDef({name:"伏击", category:CardCategory.SKILL, cost:1, ownerId:"bai_suwen",
+      effectDesc:"获得【反击】1",
+      applyBuffs:[{buff_id:"buff_counter", name:"反击", duration_type:"layer", layers:1,
+        dispellable:false, source:"buff_counter"}]}),
+    new CardDef({name:"狩猎", category:CardCategory.ATTACK, cost:1, ownerId:"bai_suwen",
+      effectDesc:"对指定敌方造成125%攻击力的物理伤害，若目标生命低于50%则改为250%",
+      damageType:DmgType.PHYSICAL,
+      dynamicMultiplier:"target.hp_pct < 0.5 ? 2.5 : 1.25"}),
+    new CardDef({name:"血之意志", category:CardCategory.ABILITY, cost:2, ownerId:"bai_suwen",
+      effectDesc:"主动攻击后，恢复造成伤害25%的生命值（无视重伤）",
+      applyBuffs:[{buff_id:"buff_blood_will", name:"血之意志", duration_type:"layer",
+        layers:999, dispellable:false, source:"buff_blood_will"}]}),
+    new CardDef({name:"杀戮本能", category:CardCategory.ABILITY, cost:2, ownerId:"bai_suwen",
+      effectDesc:"暴击率+25%，每回合开始额外获得1点费用",
+      applyBuffs:[{buff_id:"buff_killing_instinct", name:"杀戮本能", duration_type:"layer",
+        layers:999, dispellable:false, source:"buff_killing_instinct",
+        modifiers:[{stat:"crit_rate", mod_type:"ADDITION", value:0.25}]}]}),
+    new CardDef({name:"狼魂庇佑", category:CardCategory.SKILL, cost:1, ownerId:"bai_suwen",
+      effectDesc:"获得50%物理防御的护盾"}),
+    new CardDef({name:"生存法则", category:CardCategory.ABILITY, cost:1, ownerId:"bai_suwen",
+      effectDesc:"回合开始时，获得1层【减伤Ⅰ】",
+      applyBuffs:[{buff_id:"buff_survival_law_passive", name:"生存法则(被动)", duration_type:"layer",
+        layers:999, dispellable:false, source:"buff_survival_law_passive"}]}),
+  ];
+
+  // ── Build cards for 天嚣 ───────────────────────────────────────
+  let tianXiaoCards = [
+    new CardDef({name:"时空权能", category:CardCategory.ATTACK, cost:1, ownerId:"tian_xiao",
+      effectDesc:"对指定敌方造成130%攻击力的法术伤害",
+      damageType:DmgType.MAGICAL, multiplier:1.3}),
+    new CardDef({name:"时海光矛", category:CardCategory.ATTACK, cost:1, ownerId:"tian_xiao",
+      effectDesc:"对敌方全体造成100%攻击力的法术伤害",
+      damageType:DmgType.MAGICAL, target:"all_enemies", multiplier:1.0}),
+    new CardDef({name:"万物寂灭", category:CardCategory.ATTACK, cost:3, ownerId:"tian_xiao",
+      effectDesc:"对敌方全体造成400%攻击力的法术伤害，获得【狂妄】3回合",
+      damageType:DmgType.MAGICAL, target:"all_enemies", multiplier:4.0,
+      applyBuffs:[{buff_id:"buff_arrogance", name:"狂妄", duration_type:"turn", turns:3,
+        dispellable:false, source:"buff_arrogance",
+        modifiers:[{stat:"crit_rate", mod_type:"ADDITION", value:0.25},
+                   {stat:"crit_dmg", mod_type:"ADDITION", value:0.50}]}]}),
+    new CardDef({name:"\"狼群在呼唤\"", category:CardCategory.ABILITY, cost:1, ownerId:"tian_xiao",
+      effectDesc:"主动使用【攻击】卡牌时额外获得1层【时空能量】",
+      applyBuffs:[{buff_id:"buff_wolf_call", name:"狼群在呼唤", duration_type:"layer",
+        layers:999, dispellable:false, source:"buff_wolf_call"}]}),
+    new CardDef({name:"\"狼群在低语\"", category:CardCategory.ABILITY, cost:0, ownerId:"tian_xiao",
+      effectDesc:"回合开始时获得2层【狼魂】",
+      applyBuffs:[{buff_id:"buff_wolf_whisper_passive", name:"狼群在低语(被动)", duration_type:"layer",
+        layers:999, dispellable:false, source:"buff_wolf_whisper_passive"}]}),
+    new CardDef({name:"无序镰影", category:CardCategory.ATTACK, cost:1, ownerId:"tian_xiao",
+      effectDesc:"对指定目标造成两次150%攻击力的法术伤害，击杀后追加",
+      damageType:DmgType.MAGICAL, multiplier:1.5, hits:2, chainIfKill:true}),
+    new CardDef({name:"覆灭赞礼", category:CardCategory.SKILL, cost:1, ownerId:"tian_xiao",
+      effectDesc:"1回合内【时空禁断】造成的伤害提升100%（倍率覆写为350%）",
+      applyBuffs:[{buff_id:"buff_extinction_blessing", name:"覆灭赞礼", duration_type:"turn",
+        turns:1, dispellable:true, source:"buff_extinction_blessing"}]}),
+    new CardDef({name:"追猎号令", category:CardCategory.SKILL, cost:0, ownerId:"tian_xiao",
+      effectDesc:"在手牌区生成2张【时空禁断】"}),
+    new CardDef({name:"覆灭终局", category:CardCategory.ATTACK, cost:"X", ownerId:"tian_xiao",
+      effectDesc:"造成X次400%攻击力的法术伤害，每次独立结算",
+      damageType:DmgType.MAGICAL, multiplier:4.0, hitsByCost:true}),
+  ];
+
+  let allCards = [...baiSuwenCards, ...tianXiaoCards];
+
+  // ── Build characters ──────────────────────────────────────────
+  let baiSuwen = new Character("bai_suwen", "白苏文", {
+    atk:220, phys_def:90, hp:860, mag_res:0, crit_rate:0.05, crit_dmg:1.25,
+    phys_pen_percent:0, mag_pen_percent:0, phys_pen_fixed:0, mag_pen_fixed:0,
+    hp_recovery:1, max_hp:860,
+  }, {name:"魔狼芬里尔", description:"回合开始时，恢复自身10%最大生命值。"});
+
+  let tianXiao = new Character("tian_xiao", "天嚣", {
+    atk:240, phys_def:62, hp:1030, mag_res:20, crit_rate:0.05, crit_dmg:1.25,
+    phys_pen_percent:0, mag_pen_percent:0, phys_pen_fixed:0, mag_pen_fixed:0,
+    hp_recovery:1, max_hp:1030,
+  }, {name:"无垠时海的守望者",
+     description:"每次主动使用【攻击】卡牌后积累1层【时空能量】。达到4层时消耗4层并在手牌区生成1张【时空禁断】。"});
+
+  // ── Build enemy ───────────────────────────────────────────────
+  let enemy = new Enemy("tian_lv_huan_ying", "天律（幻影）", {
+    atk:200, hp:8000, phys_def:300, mag_res:40, crit_rate:0.05, crit_dmg:1.25,
+    phys_pen_percent:0, mag_pen_percent:0, phys_pen_fixed:0, mag_pen_fixed:0,
+    hp_recovery:1, max_hp:4000,
+  }, {
+    phase_1: {
+      actions_per_turn: 1,
+      pattern: "交替使用【规则演化】与【生命同化】，首次随机",
+      intents: [
+        {name:"规则演化", description:"对随机单体造成100%攻击力的物理伤害"},
+        {name:"生命同化", description:"对全体造成50%攻击力的法术伤害，并恢复自身5%最大生命值"},
+      ]
+    },
+    rage: "生命值低于50%时立即触发",
+    phase_2: {
+      actions_per_turn: 1,
+      pattern: "依次循环【规则演化】、【生命同化】、【精神干扰】，首次随机",
+      intents: [
+        {name:"规则演化", description:"对随机单体造成150%攻击力的物理伤害"},
+        {name:"生命同化", description:"对全体造成100%攻击力的法术伤害，并恢复自身10%最大生命值"},
+        {name:"精神干扰", description:"强制剥夺敌方全体法术抗性，持续2回合"},
+      ]
+    }
+  });
+
+  return new Battle([baiSuwen, tianXiao], enemy, allCards);
+}
+
+
+/* ================================================================
+   UI CONTROLLER
+   ================================================================ */
+
+class UIController {
+  constructor() {
+    this.battle = buildTestBattle();
+    this.battleLogEl = document.getElementById("battle-log");
+    this.handAreaEl = document.getElementById("hand-area");
+    this.playerAreaEl = document.getElementById("player-area");
+    this.enemyAreaEl = document.getElementById("enemy-area");
+    this.floatContainer = document.getElementById("float-container");
+    this.isAnimating = false;
+  }
+
+  // ── Logging ────────────────────────────────────────────────────
+
+  log(msg, cls="info") {
+    let entry = document.createElement("div");
+    entry.className = `log-entry log-${cls}`;
+    entry.textContent = msg;
+    this.battleLogEl.appendChild(entry);
+    this.battleLogEl.scrollTop = this.battleLogEl.scrollHeight;
+  }
+
+  clearLog() {
+    this.battleLogEl.innerHTML = "";
+  }
+
+  // ── Floating Text ──────────────────────────────────────────────
+
+  showFloatText(text, x, y, cls="damage") {
+    let el = document.createElement("div");
+    el.className = `float-text ${cls}`;
+    el.textContent = text;
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    this.floatContainer.appendChild(el);
+    setTimeout(() => el.remove(), 1300);
+  }
+
+  // ── Render All ─────────────────────────────────────────────────
+
+  renderAll() {
+    this.renderCharacters();
+    this.renderEnemy();
+    this.renderHand();
+    this.renderInfo();
+    this.renderPileCounts();
+    this.renderTurnIndicator();
+    this.renderSpacetimeEnergy();
+    this.renderClock();
+    this.updateEndTurnButton();
+  }
+
+  // ── Render Characters ─────────────────────────────────────────
+
+  renderCharacters() {
+    this.playerAreaEl.innerHTML = "";
+    for (const c of this.battle.characters) {
+      let panel = document.createElement("div");
+      panel.className = "character-panel";
+      if (!c.alive) panel.classList.add("dead");
+
+      let hpPct = c.hpPct;
+      let hpClass = hpPct > 0.6 ? "healthy" : (hpPct > 0.3 ? "warning" : "danger");
+
+      panel.innerHTML = `
+        <div class="char-header">
+          <span class="char-name">${c.name}</span>
+          <span class="char-talent" title="${c.talent.description}">${c.talent.name}</span>
+        </div>
+        <div class="char-stats-row">
+          <span>⚔ ATK: ${c.getActualStat("atk").toFixed(0)}</span>
+          <span>🛡 DEF: ${c.getActualStat("phys_def").toFixed(0)}</span>
+          <span>✨ MR: ${c.getActualStat("mag_res").toFixed(0)}</span>
+          <span>💥 CRT: ${(c.getActualStat("crit_rate")*100).toFixed(0)}%</span>
+        </div>
+        <div class="hp-bar-outer">
+          <div class="hp-bar-inner ${hpClass}" style="width:${Math.max(1, hpPct*100)}%"></div>
+        </div>
+        <div class="hp-text">HP: ${c.currentHp.toFixed(0)} / ${c.maxHp.toFixed(0)}</div>
+        <div class="char-buffs">
+          ${c.buffs.filter(b=>b.isAlive).map(b =>
+            `<span class="buff-tag ${b.tagClass}">${b.toString()}</span>`
+          ).join("")}
+        </div>
+      `;
+      this.playerAreaEl.appendChild(panel);
+    }
+  }
+
+  // ── Render Enemy ───────────────────────────────────────────────
+
+  renderEnemy() {
+    let e = this.battle.enemy;
+    this.enemyAreaEl.innerHTML = "";
+
+    let panel = document.createElement("div");
+    panel.className = "enemy-panel";
+    if (!e.alive) panel.style.opacity = "0.5";
+
+    let hpPct = e.hpPct;
+    let phaseLabel = e.currentPhase === "phase_2" ? "⚡ 二阶段" : "一阶段";
+    let phaseCls = e.currentPhase === "phase_2" ? "p2" : "p1";
+    let rageMark = e.rageTriggered ? " ⚠狂暴" : "";
+
+    let intentHtml = "";
+    if (e.nextIntent) {
+      let iconMap = {"规则演化":"⚔","生命同化":"🔮","精神干扰":"🧿"};
+      intentHtml = `
+        <div class="intent-display">
+          <div class="intent-icon">${iconMap[e.nextIntent.name] || "❓"}</div>
+          <div class="intent-info">
+            <div class="intent-name-label">下一意图：${e.nextIntent.name}</div>
+            <div class="intent-desc">${e.nextIntent.description}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    panel.innerHTML = `
+      <div class="enemy-header">
+        <span class="enemy-name">${e.name}${rageMark}</span>
+        <span class="phase-badge ${phaseCls}">${phaseLabel}</span>
+      </div>
+      <div class="enemy-stats-row">
+        <span>⚔ ATK: ${e.getActualStat("atk").toFixed(0)}</span>
+        <span>🛡 DEF: ${e.getActualStat("phys_def").toFixed(0)}</span>
+        <span>✨ MR: ${e.getActualStat("mag_res").toFixed(0)}</span>
+      </div>
+      <div class="enemy-hp-outer">
+        <div class="enemy-hp-inner" style="width:${Math.max(1, hpPct*100)}%"></div>
+      </div>
+      <div class="hp-text">HP: ${e.currentHp.toFixed(0)} / ${e.maxHp.toFixed(0)}</div>
+      ${intentHtml}
+      <div class="enemy-buffs">
+        ${e.buffs.filter(b=>b.isAlive).map(b =>
+          `<span class="buff-tag ${b.tagClass}">${b.toString()}</span>`
+        ).join("")}
+      </div>
+    `;
+    this.enemyAreaEl.appendChild(panel);
+  }
+
+  // ── Render Hand ─────────────────────────────────────────────────
+
+  renderHand() {
+    this.handAreaEl.innerHTML = "";
+    for (let i = 0; i < this.battle.hand.length; i++) {
+      let card = this.battle.hand[i];
+      let cardEl = this.createCardElement(card, i);
+      this.handAreaEl.appendChild(cardEl);
+    }
+  }
+
+  createCardElement(card, index) {
+    let el = document.createElement("div");
+    el.className = `card ${card.categoryClass}`;
+    el.dataset.index = index;
+
+    let cost = card.getCost(this.battle.energy);
+    let isPlayable = (card.cost === "X") || (cost <= this.battle.energy);
+    if (!isPlayable || !this.battle.isPlayerTurn || this.battle.phase !== "player_action" || this.battle._clockLocked) {
+      el.classList.add("unplayable");
+    }
+
+    let costDisplay = card.cost === "X" ? `X(${this.battle.energy})` : card.cost;
+    let costCls = card.cost === "X" ? "x-cost" : "";
+
+    let owner = this.battle.charMap[card.ownerId];
+    let ownerName = owner ? owner.name : "?";
+
+    // Tags
+    let tags = [];
+    if (card.exhaust) tags.push("消耗");
+    if (card.void) tags.push("虚无");
+    if (card.chainIfKill) tags.push("追击");
+    if (card.hits > 1) tags.push(`${card.hits}段`);
+    if (card.ignoreMagRes) tags.push("无视法抗");
+    if (card.noTalentTrigger) tags.push("虚无");
+    if (card.hitsByCost) tags.push("X段");
+    if (card.dynamicMultiplier) tags.push("动态倍率");
+
+    // Show overridden multiplier if applicable
+    let multDisplay = (card.multiplier * 100).toFixed(0);
+    if (this.battle.cardOverrideMult[card.name]) {
+      multDisplay = (this.battle.cardOverrideMult[card.name] * 100).toFixed(0);
+      multDisplay += " ⬆";
+    }
+
+    el.innerHTML = `
+      <div class="card-cost ${costCls}">${costDisplay}</div>
+      <div class="card-category cat-${card.categoryClass}">${card.categoryLabel}</div>
+      <div class="card-name-text">${card.name}</div>
+      <div class="card-owner">${ownerName} · ×${multDisplay}%</div>
+      <div class="card-effect">${card.effectDesc}</div>
+      <div class="card-tags">
+        ${tags.map(t => `<span class="card-tag">${t}</span>`).join("")}
+      </div>
+    `;
+
+    if (isPlayable && this.battle.isPlayerTurn && this.battle.phase === "player_action" && !this.battle._clockLocked) {
+      el.addEventListener("click", () => this.onCardClick(index, el));
+    }
+
+    return el;
+  }
+
+  // ── Info Bar ───────────────────────────────────────────────────
+
+  renderInfo() {
+    document.getElementById("energy-display").textContent =
+      `${this.battle.energy}/${this.battle.maxEnergy}`;
+    document.getElementById("hand-count-display").textContent =
+      `${this.battle.hand.length}/10`;
+  }
+
+  renderSpacetimeEnergy() {
+    let container = document.getElementById("spacetime-display");
+    let dots = container.querySelectorAll(".spacetime-dot");
+    for (let i = 0; i < 4; i++) {
+      if (i < this.battle.spacetimeEnergy) {
+        dots[i]?.classList.add("filled");
+      } else {
+        dots[i]?.classList.remove("filled");
+      }
+    }
+  }
+
+  // ── Clock Display ───────────────────────────────────────────
+
+  renderClock() {
+    let display = document.getElementById("clock-display");
+    if (!this.battle.activeCollections.includes("NO.008")) {
+      display.classList.add("inactive");
+      return;
+    }
+    display.classList.remove("inactive");
+    let face = document.getElementById("clock-face");
+    let label = document.getElementById("clock-label-text");
+    face.textContent = this.battle._clockValue;
+    if ([3,6,9,12].includes(this.battle._clockValue)) {
+      face.classList.add("danger");
+      label.classList.add("danger");
+      label.textContent = "不可行动 · 免疫伤害";
+    } else {
+      face.classList.remove("danger");
+      label.classList.remove("danger");
+      label.textContent = "无效果";
+    }
+  }
+
+  renderPileCounts() {
+    document.getElementById("draw-pile-count").textContent = this.battle.drawPile.length;
+    document.getElementById("discard-pile-count").textContent =
+      this.battle.discardPile.length + this.battle.usedPile.length + this.battle.exhaustPile.length;
+  }
+
+  renderTurnIndicator() {
+    document.getElementById("turn-num").textContent = this.battle.turnCount + 1;
+    let label = document.getElementById("turn-side-label");
+    if (this.battle.isPlayerTurn) {
+      label.textContent = "我方回合";
+      label.className = "turn-side player";
+    } else {
+      label.textContent = "敌方回合";
+      label.className = "turn-side enemy";
+    }
+  }
+
+  updateEndTurnButton() {
+    let btn = document.getElementById("end-turn-btn");
+    if (this.battle.isPlayerTurn && this.battle.phase === "player_action" && !this.battle.battleOver) {
+      btn.disabled = false;
+    } else {
+      btn.disabled = true;
+    }
+  }
+
+  // ── Card Click Handler ─────────────────────────────────────────
+
+  onCardClick(index, el) {
+    if (this.isAnimating) return;
+    if (!this.battle.isPlayerTurn || this.battle.phase !== "player_action") return;
+    if (this.battle.battleOver) return;
+
+    // NO.008 螺旋钟表锁定时不可打出卡牌
+    if (this.battle._clockLocked) {
+      this.log("【螺旋钟表】当前不可行动！请手动结束回合", "system");
+      return;
+    }
+
+    let card = this.battle.hand[index];
+    if (!card) return;
+
+    // Prevent playing cards from dead characters
+    let owner = this.battle.charMap[card.ownerId];
+    if (!owner || !owner.alive) return;
+
+    let cost = card.getCost(this.battle.energy);
+    if (card.cost !== "X" && cost > this.battle.energy) return;
+
+    // X-cost: resolve hits first
+    if (card.hitsByCost) {
+      card._resolvedHits = cost;
+    }
+
+    this.battle.energy -= cost;
+    this.log(`消耗 ${cost} 点费用 (剩余 ${this.battle.energy})`, "info");
+
+    // Add a brief animation effect
+    el.style.transform = "translateY(-20px) scale(1.05)";
+    el.style.opacity = "0.6";
+    setTimeout(() => {
+      this.battle.playCard(card, (msg, cls) => this.log(msg, cls));
+      this.renderAll();
+      this.checkGameOver();
+    }, 150);
+  }
+
+  // ── End Turn ───────────────────────────────────────────────────
+
+  onEndTurn() {
+    if (this.isAnimating) return;
+    if (!this.battle.isPlayerTurn || this.battle.phase !== "player_action") return;
+    if (this.battle.battleOver) return;
+
+    this.isAnimating = true;
+    this.updateEndTurnButton();
+
+    this.battle.endPlayerTurn((msg, cls) => this.log(msg, cls));
+    this.renderAll();
+
+    if (this.battle.battleOver) {
+      this.isAnimating = false;
+      this.showGameOver();
+      return;
+    }
+
+    // Start next player turn after a delay
+    setTimeout(() => {
+      this.battle.startPlayerTurn((msg, cls) => this.log(msg, cls));
+      this.renderAll();
+      this.isAnimating = false;
+
+      if (this.battle.battleOver) {
+        this.showGameOver();
+      }
+    }, 800);
+  }
+
+  // ── Check Game Over ────────────────────────────────────────────
+
+  checkGameOver() {
+    if (this.battle.battleOver) {
+      this.showGameOver();
+    }
+  }
+
+  showGameOver() {
+    let overlay = document.getElementById("game-over-overlay");
+    let title = document.getElementById("game-over-title");
+    let subtitle = document.getElementById("game-over-subtitle");
+
+    overlay.classList.add("active");
+    if (this.battle.playerWon) {
+      title.textContent = "🏆 胜 利";
+      title.className = "win";
+      subtitle.textContent = `总回合数: ${this.battle.turnCount} | Boss 已被击败！`;
+    } else {
+      title.textContent = "💀 败 北";
+      title.className = "lose";
+      subtitle.textContent = `总回合数: ${this.battle.turnCount} | 我方全员阵亡`;
+    }
+  }
+
+  // ── Pile Viewers ───────────────────────────────────────────────
+
+  showPileModal(title, cards) {
+    let overlay = document.getElementById("pile-modal");
+    let titleEl = document.getElementById("pile-modal-title");
+    let body = document.getElementById("pile-modal-body");
+
+    titleEl.textContent = title;
+    overlay.classList.add("active");
+
+    if (cards.length === 0) {
+      body.innerHTML = `<div class="modal-empty">该牌堆为空</div>`;
+      return;
+    }
+
+    let html = `<div class="modal-cards-grid">`;
+    for (const card of cards) {
+      let owner = this.battle.charMap[card.ownerId];
+      let ownerName = owner ? owner.name : "?";
+      html += `
+        <div class="modal-card ${card.categoryClass}">
+          <div class="mc-name">${card.name}</div>
+          <div class="mc-owner">${ownerName}</div>
+          <div class="mc-cost">费用: ${card.cost}</div>
+          <div class="mc-effect">${card.effectDesc.substring(0, 50)}...</div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+    body.innerHTML = html;
+  }
+
+  showDiscardPileModal() {
+    let overlay = document.getElementById("pile-modal");
+    let titleEl = document.getElementById("pile-modal-title");
+    let body = document.getElementById("pile-modal-body");
+
+    let usedCards = this.battle.usedPile;
+    let discardCards = this.battle.discardPile;
+    let exhaustCards = this.battle.exhaustPile;
+    let total = usedCards.length + discardCards.length + exhaustCards.length;
+
+    titleEl.textContent = `弃牌堆 (共 ${total} 张)`;
+    overlay.classList.add("active");
+
+    if (total === 0) {
+      body.innerHTML = `<div class="modal-empty">弃牌堆为空</div>`;
+      return;
+    }
+
+    const renderCardSection = (title, cards, icon) => {
+      if (cards.length === 0) return "";
+      let html = `<div class="modal-pile-section">`;
+      html += `<h4>${icon} ${title} (${cards.length} 张)</h4>`;
+      html += `<div class="modal-cards-grid">`;
+      for (const card of cards) {
+        let owner = this.battle.charMap[card.ownerId];
+        let ownerName = owner ? owner.name : "?";
+        html += `
+          <div class="modal-card ${card.categoryClass}">
+            <div class="mc-name">${card.name}</div>
+            <div class="mc-owner">${ownerName}</div>
+            <div class="mc-cost">费用: ${card.cost}</div>
+            <div class="mc-effect">${card.effectDesc.substring(0, 50)}...</div>
+          </div>
+        `;
+      }
+      html += `</div></div>`;
+      return html;
+    };
+
+    body.innerHTML =
+      renderCardSection("已使用", usedCards, "📤") +
+      renderCardSection("弃置区", discardCards, "🃏") +
+      renderCardSection("消耗区", exhaustCards, "🔥");
+  }
+
+  // ── Collection Modal ──────────────────────────────────────────
+
+  showCollectionModal() {
+    let overlay = document.getElementById("collection-modal");
+    let body = document.getElementById("collection-modal-body");
+    overlay.classList.add("active");
+
+    let html = "";
+    for (const colId of this.battle.activeCollections) {
+      let def = COLLECTION_DEFS[colId];
+      if (!def) continue;
+      let extraClass = "";
+      let statusHtml = "";
+
+      if (colId === "NO.013") {
+        statusHtml = this.battle._towerUsed
+          ? `<span class="collection-status used">✓ 已触发</span>`
+          : `<span class="collection-status engine-count">待命</span>`;
+      } else if (colId === "NO.004") {
+        if (this.battle._engineBroken) {
+          extraClass = " broken";
+          statusHtml = `<span class="collection-status broken-label">已损毁</span>`;
+        } else {
+          statusHtml = `<span class="collection-status engine-count">已发动 ${this.battle._engineActivations}/5 次</span>`;
+        }
+      }
+
+      html += `
+        <div class="collection-card${extraClass}">
+          <div class="collection-icon">${def.icon}</div>
+          <div class="collection-info">
+            <div class="collection-name-row">
+              <span class="collection-name">${def.name}</span>
+              <span class="collection-id">${def.id}</span>
+              ${statusHtml}
+            </div>
+            <div class="collection-effect">${def.effect}</div>
+            ${def.notes ? `<div class="collection-notes">📝 ${def.notes}</div>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    body.innerHTML = html || `<div class="modal-empty">无藏品</div>`;
+  }
+
+  // ── Start ──────────────────────────────────────────────────────
+
+  start() {
+    this.battle.setupDeck((msg, cls) => this.log(msg, cls));
+    // Show enemy's first intent before first turn
+    this.battle.enemy.selectIntent((msg, cls) => this.log(msg, cls));
+    this.renderAll();
+
+    // Start first player turn
+    setTimeout(() => {
+      this.battle.startPlayerTurn((msg, cls) => this.log(msg, cls));
+      this.renderAll();
+    }, 500);
+
+    // ── Event Listeners ────────────────────────────────────────
+
+    document.getElementById("end-turn-btn").addEventListener("click", () => this.onEndTurn());
+
+    document.getElementById("draw-pile-stack").addEventListener("click", () => {
+      this.showPileModal(`抽牌堆 (${this.battle.drawPile.length} 张)`, [...this.battle.drawPile].reverse());
+    });
+
+    document.getElementById("discard-pile-stack").addEventListener("click", () => {
+      this.showDiscardPileModal();
+    });
+
+    document.getElementById("pile-modal-close").addEventListener("click", () => {
+      document.getElementById("pile-modal").classList.remove("active");
+    });
+
+    document.getElementById("pile-modal").addEventListener("click", (e) => {
+      if (e.target === document.getElementById("pile-modal")) {
+        document.getElementById("pile-modal").classList.remove("active");
+      }
+    });
+
+    // Collection button & modal
+    document.getElementById("collection-btn").addEventListener("click", () => {
+      this.showCollectionModal();
+    });
+
+    document.getElementById("collection-modal-close").addEventListener("click", () => {
+      document.getElementById("collection-modal").classList.remove("active");
+    });
+
+    document.getElementById("collection-modal").addEventListener("click", (e) => {
+      if (e.target === document.getElementById("collection-modal")) {
+        document.getElementById("collection-modal").classList.remove("active");
+      }
+    });
+
+    document.getElementById("game-over-restart").addEventListener("click", () => {
+      location.reload();
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "e" || e.key === "E") {
+        this.onEndTurn();
+      }
+      if (e.key === "Escape") {
+        document.getElementById("pile-modal").classList.remove("active");
+        document.getElementById("collection-modal").classList.remove("active");
+      }
+    });
+  }
+}
+
+
+/* ================================================================
+   LAUNCH
+   ================================================================ */
+
+window.addEventListener("DOMContentLoaded", () => {
+  let ui = new UIController();
+  ui.start();
+});
+</script>
+
+</body>
+</html>
