@@ -339,6 +339,7 @@ html, body {
 .log-system  { color: #fbbf24; }
 .log-info    { color: #94a3b8; }
 .log-crit    { color: #f97316; font-weight: 600; }
+.log-shield  { color: #60a5fa; }
 
 /* ── Bottom Section: Hand Cards ───────────────────────────────── */
 #bottom-section {
@@ -1100,6 +1101,7 @@ class Entity {
     this.buffs = [];            // Buff[]
     this._overrides = {};       // {stat: value}
     this.alive = true;
+    this.shield = 0;            // 护盾值（吸收伤害，优先于HP扣除）
   }
 
   addModifier(mod) { this._attrModifiers.push(mod); }
@@ -1179,9 +1181,20 @@ class Entity {
   }
 
   takeDamage(rawAmount, logCb=null) {
-    let actual = Math.min(this.currentHp, Math.max(0, rawAmount));
+    let amount = Math.max(0, rawAmount);
+    // 护盾优先吸收伤害
+    if (this.shield > 0) {
+      let absorbed = Math.min(this.shield, amount);
+      this.shield -= absorbed;
+      amount -= absorbed;
+      if (logCb && absorbed > 0) logCb(`${this.name} 的护盾吸收了 ${absorbed.toFixed(0)} 伤害（剩余护盾 ${this.shield.toFixed(0)}）`, "shield");
+    }
+    let actual = Math.min(this.currentHp, amount);
     this.currentHp = Math.max(0, this.currentHp - actual);
-    if (this.currentHp <= 0) this.alive = false;
+    if (this.currentHp <= 0) {
+      this.alive = false;
+      this.shield = 0;  // 阵亡时护盾清零
+    }
     return actual;
   }
 
@@ -1394,6 +1407,9 @@ class Battle {
     if (!entity.alive) {
       // Entity just died from this damage
       if (entity.side === Side.PLAYER) {
+        // NO.013 便携式生命塔台：若尚未触发，死亡判定推迟到 checkTowerAfterAttack 处理
+        if (this.activeCollections.includes("NO.013") && !this._towerUsed) return;
+
         let charName = entity.name;
         if (logCb) logCb(`☠ ${charName} 已阵亡！`, "system");
         this.removeCharacterCards(entity.entityId, logCb);
@@ -1466,10 +1482,12 @@ class Battle {
         let choice = options[Math.floor(Math.random() * options.length)];
         for (const c of this.characters) {
           if (!c.alive) continue;
+          // 攻击力+25%：按角色自身基础攻击力计算，而非固定值
+          let modValue = choice.stat === "atk" ? Math.floor(c.rawStats.atk * choice.value) : choice.value;
           let buff = new Buff(choice.buffId, `引擎·${choice.name}`, BuffDuration.TURN, {
             remainingTurns: 2, dispellable: true, source: choice.buffId,
           });
-          buff.modifiers.push(new AttrMod(choice.stat, ModType.ADDITION, choice.value, choice.buffId));
+          buff.modifiers.push(new AttrMod(choice.stat, ModType.ADDITION, modValue, choice.buffId));
           c.applyBuff(buff, logCb);
         }
         if (logCb) logCb(`【维度时空引擎】第${this._engineActivations}次发动：${choice.name}（持续2回合）`, "system");
@@ -1713,6 +1731,11 @@ class Battle {
     if (card.name === "覆灭赞礼") {
       this.cardOverrideMult["时空禁断"] = 3.5;
       if (logCb) logCb("【覆灭赞礼】：【时空禁断】倍率覆写为 350%", "buff");
+    }
+    if (card.name === "狼魂庇佑") {
+      let shieldAmount = Math.floor(owner.getActualStat("phys_def") * 0.5);
+      owner.shield += shieldAmount;
+      if (logCb) logCb(`${owner.name} 获得 ${shieldAmount} 护盾（50%物理防御）`, "buff");
     }
   }
 
@@ -2388,7 +2411,7 @@ class UIController {
         <div class="hp-bar-outer">
           <div class="hp-bar-inner ${hpClass}" style="width:${Math.max(1, hpPct*100)}%"></div>
         </div>
-        <div class="hp-text">HP: ${c.currentHp.toFixed(0)} / ${c.maxHp.toFixed(0)}</div>
+        <div class="hp-text">HP: ${c.currentHp.toFixed(0)} / ${c.maxHp.toFixed(0)}${c.shield > 0 ? ` &nbsp;🛡护盾: ${c.shield.toFixed(0)}` : ""}</div>
         <div class="char-buffs">
           ${c.buffs.filter(b=>b.isAlive).map(b =>
             `<span class="buff-tag ${b.tagClass}">${b.toString()}</span>`
